@@ -13,6 +13,7 @@
       --bg: #f4f2ed;
       --surface: #fbfaf8;
       --card-bg: #ffffff;
+      --sub-bg: #f6f4ef;
       --text: #121316;
       --muted: #646770;
       --accent: #c83e32;
@@ -28,6 +29,7 @@
         --bg: #0b0c10;
         --surface: #12141a;
         --card-bg: #171921;
+        --sub-bg: #1f222d;
         --text: #f3f4f6;
         --muted: #9aa0ad;
         --accent: #ef5b4c;
@@ -191,12 +193,17 @@
 
     .card-cover {
       width: 100%;
-      height: 45%;
-      min-height: 185px;
+      height: 39%;
+      min-height: 155px;
       background: linear-gradient(145deg, #1f232d, #343a4a);
       position: relative;
       overflow: hidden;
       flex-shrink: 0;
+    }
+
+    .card.has-related .card-cover {
+      height: 34%;
+      min-height: 140px;
     }
 
     .card-cover img {
@@ -210,97 +217,176 @@
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(to top, rgba(0, 0, 0, 0.42), transparent 55%);
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent 55%);
       pointer-events: none;
     }
 
-    .card-badge {
+    .card-badges {
       position: absolute;
-      bottom: 12px;
-      left: 14px;
+      bottom: 11px;
+      left: 13px;
+      right: 13px;
       z-index: 2;
-      background: rgba(12, 13, 16, 0.76);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .card-badge {
+      background: rgba(12, 13, 16, 0.78);
       color: #ffffff;
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       border: 1px solid rgba(255, 255, 255, 0.14);
-      padding: 5px 11px;
+      padding: 4px 10px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
 
+    .card-cluster-badge {
+      background: var(--accent);
+      color: #ffffff;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
     .card-body {
-      padding: 20px 22px 18px;
+      padding: 16px 20px 15px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       flex: 1;
       min-height: 0;
-      gap: 14px;
+      gap: 10px;
     }
 
     .card.no-image .card-body {
       justify-content: center;
-      padding: 26px 24px 20px;
+      padding: 22px 22px 18px;
     }
 
-    .card.no-image .card-title {
-      font-size: clamp(24px, 6.2vw, 31px);
-      -webkit-line-clamp: 5;
-    }
-
-    .card.no-image .card-excerpt {
-      font-size: 16px;
-      -webkit-line-clamp: 6;
+    .card-top-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
     }
 
     .card-source-inline {
       display: inline-block;
-      align-self: flex-start;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--accent);
       background: var(--accent-soft);
-      padding: 4px 10px;
+      padding: 3px 9px;
       border-radius: 999px;
-      margin-bottom: 10px;
     }
 
     .card-title {
       font-family: Georgia, "Times New Roman", serif;
-      font-size: clamp(20px, 5.3vw, 25px);
+      font-size: clamp(19px, 5vw, 24px);
       line-height: 1.24;
       font-weight: 700;
       letter-spacing: -0.015em;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       display: -webkit-box;
       -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
 
+    .card.has-related .card-title {
+      font-size: clamp(18px, 4.7vw, 22px);
+      -webkit-line-clamp: 2;
+      margin-bottom: 6px;
+    }
+
     .card-excerpt {
       color: var(--muted);
-      font-size: 14.5px;
-      line-height: 1.52;
+      font-size: 14px;
+      line-height: 1.48;
       display: -webkit-box;
-      -webkit-line-clamp: 4;
+      -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
       overflow: hidden;
+    }
+
+    .card.has-related .card-excerpt {
+      -webkit-line-clamp: 2;
+      font-size: 13.5px;
+    }
+
+    /* Összevont kapcsolódó cikkek blokk a kártyán */
+    .related-box {
+      background: var(--sub-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .related-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .related-item {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      font-size: 12.5px;
+      line-height: 1.32;
+      padding: 3px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .related-item:first-of-type {
+      border-top: none;
+      padding-top: 0;
+    }
+
+    .related-src {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .related-title {
+      color: var(--text);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .card-footer {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-top: 12px;
+      padding-top: 10px;
       border-top: 1px solid var(--border);
-      font-size: 12.5px;
+      font-size: 12px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       flex-shrink: 0;
@@ -325,6 +411,7 @@
       font-size: 14.5px;
     }
 
+    /* Beépített reklámmentes Olvasó nézet */
     .reader-overlay {
       position: fixed;
       inset: 0;
@@ -370,6 +457,40 @@
       font-weight: 600;
       text-decoration: none;
       cursor: pointer;
+    }
+
+    /* Olvasón belüli forrásváltó pirulák */
+    .reader-sources {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      scrollbar-width: none;
+      flex-shrink: 0;
+    }
+
+    .reader-sources::-webkit-scrollbar {
+      display: none;
+    }
+
+    .reader-source-pill {
+      flex: 0 0 auto;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .reader-source-pill.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
     }
 
     .reader-scroll {
@@ -438,6 +559,7 @@
       <button class="reader-btn" id="closeReader">← Vissza</button>
       <a class="reader-btn" id="openSafari" href="#" target="_blank" rel="noopener noreferrer">Safariban ↗</a>
     </div>
+    <div class="reader-sources" id="readerSources" style="display:none;"></div>
     <article class="reader-scroll" id="readerBody"></article>
   </section>
 
@@ -446,11 +568,12 @@
     const tabs = document.getElementById('tabs');
     const refreshBtn = document.getElementById('refreshBtn');
     const readerOverlay = document.getElementById('readerOverlay');
+    const readerSources = document.getElementById('readerSources');
     const readerBody = document.getElementById('readerBody');
     const closeReader = document.getElementById('closeReader');
     const openSafari = document.getElementById('openSafari');
 
-    const STORAGE_PREFIX = 'cleanreader_cache_v1_';
+    const STORAGE_PREFIX = 'cleanreader_cluster_v1_';
     const CACHE_TTL_MS = 5 * 60 * 1000;
 
     let currentCategory = 'top';
@@ -461,8 +584,7 @@
     function getStoredFeed(category) {
       try {
         const raw = localStorage.getItem(STORAGE_PREFIX + category);
-        if (!raw) return null;
-        return JSON.parse(raw);
+        return raw ? JSON.parse(raw) : null;
       } catch {
         return null;
       }
@@ -509,10 +631,7 @@
       if (stored && stored.items && stored.items.length) {
         articlesCache[category] = stored.items;
         renderCards(stored.items);
-
-        if (Date.now() - stored.ts < CACHE_TTL_MS) {
-          return;
-        }
+        if (Date.now() - stored.ts < CACHE_TTL_MS) return;
       } else {
         feedContainer.innerHTML = `<div class="status-box">CleanReader friss lapszám összeállítása...</div>`;
       }
@@ -554,21 +673,46 @@
       feedContainer.scrollTop = 0;
       feedContainer.innerHTML = items.map((item, idx) => {
         const hasImage = Boolean(item.image);
+        const related = Array.isArray(item.related) ? item.related : [];
+        const hasRelated = related.length > 0;
+        const visibleRelated = related.slice(0, 3);
+
         return `
           <div class="card-wrapper" data-idx="${idx}">
-            <article class="card ${hasImage ? '' : 'no-image'}" data-idx="${idx}">
+            <article class="card ${hasImage ? '' : 'no-image'} ${hasRelated ? 'has-related' : ''}" data-idx="${idx}">
               ${hasImage ? `
                 <div class="card-cover">
                   <img src="${item.image}" alt="" loading="lazy" onerror="this.closest('.card').classList.add('no-image'); this.closest('.card-cover').remove();">
-                  <span class="card-badge">${item.source || 'Hírek'}</span>
+                  <div class="card-badges">
+                    <span class="card-badge">${item.source || 'Hírek'}</span>
+                    ${hasRelated ? `<span class="card-cluster-badge">+${related.length} forrás</span>` : ''}
+                  </div>
                 </div>
               ` : ''}
               <div class="card-body">
                 <div>
-                  ${!hasImage ? `<span class="card-source-inline">${item.source || 'Hírek'}</span>` : ''}
+                  ${!hasImage ? `
+                    <div class="card-top-meta">
+                      <span class="card-source-inline">${item.source || 'Hírek'}</span>
+                      ${hasRelated ? `<span class="card-cluster-badge">+${related.length} forrás</span>` : ''}
+                    </div>
+                  ` : ''}
                   <h2 class="card-title">${item.title}</h2>
                   <p class="card-excerpt">${item.excerpt || ''}</p>
                 </div>
+
+                ${hasRelated ? `
+                  <div class="related-box">
+                    <div class="related-label">További források a témában</div>
+                    ${visibleRelated.map((rel, rIdx) => `
+                      <div class="related-item" data-rel-idx="${rIdx}">
+                        <span class="related-src">${rel.source || 'Forrás'}</span>
+                        <span class="related-title">${rel.title}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+
                 <div class="card-footer">
                   <span>${formatTimeAgo(item.pubDate)}</span>
                   <span class="read-cta">Cikk megnyitása →</span>
@@ -580,9 +724,12 @@
       }).join('');
 
       document.querySelectorAll('.card').forEach(card => {
-        card.addEventListener('click', () => {
+        card.addEventListener('click', (e) => {
           const idx = Number(card.dataset.idx);
-          openArticle(items[idx], idx);
+          const groupItem = items[idx];
+          const relEl = e.target.closest('.related-item');
+          const selectedRelIdx = relEl ? Number(relEl.dataset.relIdx) : -1;
+          openStoryGroup(groupItem, idx, selectedRelIdx);
         });
       });
     }
@@ -610,49 +757,83 @@
       }
     }
 
-    function renderReaderBody(item, data) {
+    function renderReaderBody(article, data) {
       if (data.finalUrl) openSafari.href = data.finalUrl;
       const paragraphs = (data.paragraphs && data.paragraphs.length)
         ? data.paragraphs.map(p => `<p>${p}</p>`).join('')
-        : `<p>${item.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
-           <p><a href="${data.finalUrl || item.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább a cikkhez Safariban →</a></p>`;
+        : `<p>${article.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
+           <p><a href="${data.finalUrl || article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább a cikkhez Safariban →</a></p>`;
 
       const container = readerBody.querySelector('.reader-content');
       if (container) container.innerHTML = paragraphs;
     }
 
-    async function openArticle(item, idx = null) {
-      lastOpenedIndex = idx;
-      openSafari.href = item.link;
-      readerOverlay.classList.remove('dragging');
-      readerOverlay.style.transform = '';
-      readerOverlay.classList.add('open');
-      readerOverlay.setAttribute('aria-hidden', 'false');
+    async function loadSingleArticleInReader(article) {
+      openSafari.href = article.link;
       readerBody.scrollTop = 0;
 
       readerBody.innerHTML = `
-        <div class="reader-meta">${item.source || 'Forrás'} • ${formatTimeAgo(item.pubDate)}</div>
-        <h1 class="reader-title">${item.title}</h1>
-        ${item.image ? `<img class="reader-hero" src="${item.image}" alt="" onerror="this.remove()">` : ''}
+        <div class="reader-meta">${article.source || 'Forrás'} • ${formatTimeAgo(article.pubDate)}</div>
+        <h1 class="reader-title">${article.title}</h1>
+        ${article.image ? `<img class="reader-hero" src="${article.image}" alt="" onerror="this.remove()">` : ''}
         <div class="reader-content"><p>Reklámmentes olvasónézet betöltése...</p></div>
       `;
 
-      if (readerCache[item.link]) {
-        renderReaderBody(item, readerCache[item.link]);
+      if (readerCache[article.link]) {
+        renderReaderBody(article, readerCache[article.link]);
         return;
       }
 
       try {
-        const res = await fetch(`/api/reader?url=${encodeURIComponent(item.link)}`);
+        const res = await fetch(`/api/reader?url=${encodeURIComponent(article.link)}`);
         const data = await res.json();
-        readerCache[item.link] = data;
-        renderReaderBody(item, data);
+        readerCache[article.link] = data;
+        renderReaderBody(article, data);
       } catch {
-        readerBody.querySelector('.reader-content').innerHTML = `
-          <p>${item.excerpt || ''}</p>
-          <p><a href="${item.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Megnyitás Safariban →</a></p>
-        `;
+        const container = readerBody.querySelector('.reader-content');
+        if (container) {
+          container.innerHTML = `
+            <p>${article.excerpt || ''}</p>
+            <p><a href="${article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Megnyitás Safariban →</a></p>
+          `;
+        }
       }
+    }
+
+    function openStoryGroup(groupItem, cardIdx = null, selectedRelIdx = -1) {
+      lastOpenedIndex = cardIdx;
+      const allVersions = [groupItem, ...(Array.isArray(groupItem.related) ? groupItem.related : [])];
+      const activeVersionIndex = selectedRelIdx >= 0 && selectedRelIdx + 1 < allVersions.length
+        ? selectedRelIdx + 1
+        : 0;
+
+      if (allVersions.length > 1) {
+        readerSources.style.display = 'flex';
+        readerSources.innerHTML = allVersions.map((v, i) => `
+          <button class="reader-source-pill ${i === activeVersionIndex ? 'active' : ''}" data-vidx="${i}">
+            ${v.source || `Forrás ${i + 1}`}
+          </button>
+        `).join('');
+
+        readerSources.querySelectorAll('.reader-source-pill').forEach((pill) => {
+          pill.addEventListener('click', () => {
+            const vIdx = Number(pill.dataset.vidx);
+            readerSources.querySelectorAll('.reader-source-pill').forEach((p) => p.classList.remove('active'));
+            pill.classList.add('active');
+            loadSingleArticleInReader(allVersions[vIdx]);
+          });
+        });
+      } else {
+        readerSources.style.display = 'none';
+        readerSources.innerHTML = '';
+      }
+
+      readerOverlay.classList.remove('dragging');
+      readerOverlay.style.transform = '';
+      readerOverlay.classList.add('open');
+      readerOverlay.setAttribute('aria-hidden', 'false');
+
+      loadSingleArticleInReader(allVersions[activeVersionIndex]);
     }
 
     let swipeStartX = 0;
@@ -662,6 +843,7 @@
 
     readerOverlay.addEventListener('touchstart', (e) => {
       if (!readerOverlay.classList.contains('open') || e.touches.length !== 1) return;
+      if (e.target.closest('.reader-sources')) return;
       swipeStartX = e.touches[0].clientX;
       swipeStartY = e.touches[0].clientY;
       swipeDeltaX = 0;

@@ -34,6 +34,15 @@ const FEEDS = {
   ]
 };
 
+const STOP_WORDS = new Set([
+  'a', 'az', 'és', 'hogy', 'is', 'egy', 'meg', 'el', 'fel', 'be', 'ki', 'le',
+  'mint', 'szerint', 'már', 'még', 'lesz', 'volt', 'van', 'vannak', 'nem',
+  'mit', 'miért', 'hogyan', 'ki', 'kik', 'mi', 'mik', 'ezt', 'azt', 'erre',
+  'arra', 'után', 'előtt', 'alatt', 'felett', 'között', 'miatt', 'ellen',
+  'új', 'újabb', 'nagy', 'első', 'második', 'magyar', 'magyarország', 'budapest',
+  'videó', 'fotó', 'galéria', 'frissítve', 'élő', 'mutatjuk', 'így', 'itt', 'most'
+]);
+
 function decodeEntities(str = '') {
   return str
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -105,13 +114,106 @@ function parseRss(xml) {
   return items;
 }
 
+function extractTokens(title) {
+  const words = title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+  return new Set(words);
+}
+
+function areSimilarStories(tokensA, timeA, tokensB, timeB) {
+  if (!tokensA.size || !tokensB.size) return false;
+
+  // 48 óránál távolabbi cikkeket ne vonjunk össze
+  if (timeA && timeB && Math.abs(timeA - timeB) > 48 * 3600 * 1000) {
+    return false;
+  }
+
+  let overlap = 0;
+  for (const t of tokensA) {
+    if (tokensB.has(t)) overlap++;
+  }
+
+  if (overlap < 2) return false;
+  const minSize = Math.min(tokensA.size, tokensB.size);
+  const overlapRatio = overlap / minSize;
+
+  return overlap >= 3 || (overlap >= 2 && overlapRatio >= 0.45);
+}
+
+function clusterStories(items) {
+  const clusters = [];
+
+  for (const item of items) {
+    const tokens = extractTokens(item.title);
+    const ts = item.pubDate ? new Date(item.pubDate).getTime() : 0;
+    const normSource = (item.source || '').toLowerCase().trim();
+
+    let matchedCluster = null;
+    for (const c of clusters) {
+      if (areSimilarStories(tokens, ts, c.tokens, c.latestTs)) {
+        matchedCluster = c;
+        break;
+      }
+    }
+
+    if (!matchedCluster) {
+      clusters.push({
+        tokens,
+        latestTs: ts,
+        articles: [item]
+      });
+    } else {
+      // Ugyanattól a forrástól érkező duplikációt kihagyjuk
+      const alreadyHasSource = matchedCluster.articles.some(
+        (a) => (a.source || '').toLowerCase().trim() === normSource
+      );
+      if (!alreadyHasSource) {
+        matchedCluster.articles.push(item);
+        if (ts > matchedCluster.latestTs) matchedCluster.latestTs = ts;
+        for (const t of tokens) matchedCluster.tokens.add(t);
+      }
+    }
+  }
+
+  // Minden klaszterből kiválasztjuk a legjobb főkártyát (képes + frissebb előnyben)
+  const grouped = clusters.map((c) => {
+    const sorted = [...c.articles].sort((a, b) => {
+      const imgDiff = Number(Boolean(b.image)) - Number(Boolean(a.image));
+      if (imgDiff !== 0) return imgDiff;
+      return new Date(b.pubDate || 0) - new Date(a.pubDate || 0);
+    });
+
+    const lead = sorted[0];
+    const related = sorted.slice(1).map((r) => ({
+      title: r.title,
+      source: r.source,
+      link: r.link,
+      pubDate: r.pubDate,
+      excerpt: r.excerpt,
+      image: r.image
+    }));
+
+    return {
+      ...lead,
+      related,
+      _sortTs: c.latestTs || new Date(lead.pubDate || 0).getTime()
+    };
+  });
+
+  grouped.sort((a, b) => b._sortTs - a._sortTs);
+  return grouped.map(({ _sortTs, ...rest }) => rest);
+}
+
 async function fetchWithTimeout(feedUrl, timeoutMs = 2800) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(feedUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.1)' }
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.2)' }
     });
     if (!res.ok) return [];
     const xml = await res.text();
@@ -129,7 +231,7 @@ export async function onRequestGet(context) {
   const forceRefresh = url.searchParams.get('fresh') === '1';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster1`, { method: 'GET' });
 
   if (!forceRefresh) {
     const cachedResponse = await cache.match(cacheKey);
@@ -143,22 +245,25 @@ export async function onRequestGet(context) {
     urls.map((feedUrl) => fetchWithTimeout(feedUrl, 2800))
   );
 
-  const seen = new Set();
-  const merged = [];
+  const seenUrls = new Set();
+  const seenTitles = new Set();
+  const rawMerged = [];
 
   for (const r of results) {
     if (r.status !== 'fulfilled') continue;
     for (const item of r.value) {
-      const key = item.title.toLowerCase().slice(0, 60);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      merged.push(item);
+      const titleKey = item.title.toLowerCase().slice(0, 65);
+      if (seenUrls.has(item.link) || seenTitles.has(titleKey)) continue;
+      seenUrls.add(item.link);
+      seenTitles.add(titleKey);
+      rawMerged.push(item);
     }
   }
 
-  merged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+  rawMerged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+  const clustered = clusterStories(rawMerged);
 
-  const response = new Response(JSON.stringify({ items: merged.slice(0, 40) }), {
+  const response = new Response(JSON.stringify({ items: clustered.slice(0, 35) }), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'public, max-age=300, s-maxage=300'
