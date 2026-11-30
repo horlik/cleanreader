@@ -58,18 +58,33 @@ function decodeEntities(str = '') {
 }
 
 function cleanExcerpt(text = '') {
-  return text
-    .replace(
-      /(Sajnáljuk, de bannoltuk a profilodat|Még nem erősítetted meg az e-mail címed|Gyűjts össze \d+ pontot a funkció használatához|Megerősítő e-mail újraküldése)[\s\S]*$/i,
-      ''
-    )
+  const cutPatterns = [
+    /sajnáljuk,\s*de\s*bannoltuk/i,
+    /bannoltuk\s+a\s+profilodat/i,
+    /még\s+nem\s+erősítetted\s+meg\s+az\s+e-?mail/i,
+    /erősítetted\s+meg\s+az\s+e-?mail\s+címed/i,
+    /gyűjts\s+össze\s+\d+\s+pontot/i,
+    /pontot\s+a\s+funkció\s+használatához/i,
+    /megerősítő\s+e-?mail\s+újraküldése/i
+  ];
+
+  let cleaned = text;
+  for (const pat of cutPatterns) {
+    const idx = cleaned.search(pat);
+    if (idx !== -1) {
+      cleaned = cleaned.slice(0, idx);
+    }
+  }
+
+  return cleaned
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 240);
 }
 
 function extractTag(block, tag) {
-  const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i');
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`<${escaped}[^>]*>([\\s\\S]*?)<\\/${escaped}>`, 'i');
   const match = block.match(regex);
   return match ? match[1].trim() : '';
 }
@@ -95,7 +110,8 @@ function parseRss(xml) {
     let source = decodeEntities(extractTag(block, 'source'));
     const link = decodeEntities(extractTag(block, 'link'));
     const pubDate = extractTag(block, 'pubDate');
-    const description = decodeEntities(extractTag(block, 'description'));
+    const rawDesc = extractTag(block, 'description') || extractTag(block, 'content:encoded');
+    const description = decodeEntities(rawDesc);
     const image = extractImage(block);
 
     if (!source && rawTitle.includes(' - ')) {
@@ -239,7 +255,7 @@ export async function onRequestGet(context) {
   const forceRefresh = url.searchParams.get('fresh') === '1';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster1`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster2`, { method: 'GET' });
 
   if (!forceRefresh) {
     const cachedResponse = await cache.match(cacheKey);
