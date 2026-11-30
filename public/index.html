@@ -2,11 +2,12 @@
 <html lang="hu">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="CleanReader" />
   <meta name="theme-color" content="#0b0c10" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.json" />
   <title>CleanReader</title>
@@ -22,6 +23,7 @@
       --accent-soft: rgba(200, 62, 50, 0.12);
       --border: rgba(18, 19, 22, 0.08);
       --shadow: 0 14px 34px rgba(18, 19, 22, 0.06);
+      --shadow-hover: 0 20px 44px rgba(18, 19, 22, 0.11);
       --safe-top: env(safe-area-inset-top, 20px);
       --safe-bottom: env(safe-area-inset-bottom, 20px);
     }
@@ -38,6 +40,7 @@
         --accent-soft: rgba(239, 91, 76, 0.16);
         --border: rgba(255, 255, 255, 0.09);
         --shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
+        --shadow-hover: 0 24px 50px rgba(0, 0, 0, 0.6);
       }
     }
 
@@ -59,14 +62,21 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    /* Fejléc */
     header {
       flex: 0 0 auto;
       z-index: 20;
       padding-top: var(--safe-top);
-      background: color-mix(in srgb, var(--surface) 86%, transparent);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
       backdrop-filter: blur(20px) saturate(160%);
       -webkit-backdrop-filter: blur(20px) saturate(160%);
       border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      width: 100%;
     }
 
     .top-bar {
@@ -105,16 +115,36 @@
       color: var(--accent);
     }
 
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .kbd-hint {
+      display: none;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card-bg);
+    }
+
     .refresh-btn {
       background: var(--card-bg);
       border: 1px solid var(--border);
       color: var(--text);
       font-size: 12px;
       font-weight: 600;
-      padding: 6px 11px;
+      padding: 6px 12px;
       border-radius: 999px;
       cursor: pointer;
-      transition: transform 0.12s ease, opacity 0.15s ease;
+      transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
+    }
+
+    .refresh-btn:hover {
+      border-color: var(--accent);
     }
 
     .refresh-btn:active {
@@ -151,6 +181,11 @@
       transition: all 0.18s ease;
     }
 
+    .tab:hover:not(.active) {
+      color: var(--text);
+      border-color: color-mix(in srgb, var(--text) 25%, transparent);
+    }
+
     .tab.active {
       background: var(--text);
       color: var(--bg);
@@ -158,6 +193,7 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
     }
 
+    /* Fő feed terület (mobilon full-height snap) */
     main {
       flex: 1 1 auto;
       min-height: 0;
@@ -165,6 +201,10 @@
       scroll-snap-type: y mandatory;
       scroll-behavior: smooth;
       padding-bottom: var(--safe-bottom);
+    }
+
+    .feed-grid {
+      height: 100%;
     }
 
     .card-wrapper {
@@ -186,7 +226,7 @@
       height: 100%;
       box-shadow: var(--shadow);
       cursor: pointer;
-      transition: transform 0.16s ease;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
     }
 
     .card:active {
@@ -213,6 +253,7 @@
       height: 100%;
       object-fit: cover;
       display: block;
+      transition: transform 0.35s ease;
     }
 
     .card-cover::after {
@@ -362,6 +403,10 @@
       padding-top: 0;
     }
 
+    .related-item:hover .related-title {
+      color: var(--accent);
+    }
+
     .related-src {
       flex-shrink: 0;
       font-size: 10px;
@@ -379,6 +424,7 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      transition: color 0.15s ease;
     }
 
     .card-footer {
@@ -401,6 +447,7 @@
 
     .status-box {
       height: 100%;
+      min-height: 280px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -410,6 +457,12 @@
       color: var(--muted);
       gap: 10px;
       font-size: 14.5px;
+      grid-column: 1 / -1;
+    }
+
+    /* Olvasó nézet (mobilon teljes képernyős slide-in) */
+    .reader-backdrop {
+      display: none;
     }
 
     .reader-overlay {
@@ -457,6 +510,11 @@
       font-weight: 600;
       text-decoration: none;
       cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .reader-btn:hover {
+      border-color: var(--accent);
     }
 
     .reader-sources {
@@ -484,6 +542,12 @@
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .reader-source-pill:hover:not(.active) {
+      color: var(--text);
+      border-color: color-mix(in srgb, var(--text) 25%, transparent);
     }
 
     .reader-source-pill.active {
@@ -497,7 +561,7 @@
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       padding: 22px 22px calc(var(--safe-bottom) + 48px);
-      max-width: 680px;
+      max-width: 700px;
       margin: 0 auto;
       width: 100%;
     }
@@ -521,7 +585,7 @@
 
     .reader-hero {
       width: 100%;
-      max-height: 290px;
+      max-height: 320px;
       object-fit: cover;
       border-radius: 16px;
       margin-bottom: 22px;
@@ -530,33 +594,203 @@
 
     .reader-content p {
       font-size: 17.5px;
-      line-height: 1.72;
+      line-height: 1.74;
       margin-bottom: 17px;
       color: var(--text);
+    }
+
+    /* ============================================================
+       ASZTALI BÖNGÉSZŐ ÉS TABLET NÉZET (>= 820px)
+       ============================================================ */
+    @media (min-width: 820px) {
+      .top-bar {
+        padding: 14px 24px 10px;
+      }
+
+      .brand {
+        font-size: 24px;
+      }
+
+      .kbd-hint {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .tabs {
+        padding: 4px 24px 14px;
+        gap: 8px;
+        max-width: 680px;
+      }
+
+      .tab {
+        font-size: 13px;
+        padding: 7px 14px;
+      }
+
+      main {
+        scroll-snap-type: none;
+        padding: 24px 24px 48px;
+      }
+
+      .feed-grid {
+        max-width: 1240px;
+        margin: 0 auto;
+        height: auto;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 22px;
+        align-items: stretch;
+      }
+
+      .card-wrapper {
+        height: auto;
+        scroll-snap-align: none;
+        padding: 0;
+      }
+
+      .card {
+        border-radius: 20px;
+      }
+
+      .card:hover {
+        transform: translateY(-3px);
+        box-shadow: var(--shadow-hover);
+        border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+      }
+
+      .card:hover .card-cover img {
+        transform: scale(1.03);
+      }
+
+      .card-cover,
+      .card.has-related .card-cover {
+        height: 210px;
+        min-height: 210px;
+      }
+
+      .card.no-image .card-body {
+        justify-content: space-between;
+        padding: 20px 22px 18px;
+      }
+
+      .card-title,
+      .card.has-related .card-title {
+        font-size: 20px;
+        line-height: 1.28;
+        -webkit-line-clamp: 3;
+        margin-bottom: 8px;
+      }
+
+      .card-excerpt,
+      .card.has-related .card-excerpt {
+        font-size: 14px;
+        -webkit-line-clamp: 3;
+      }
+
+      /* Asztali modal-szerű olvasónézet sötétített háttérrel */
+      .reader-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 45;
+        background: rgba(8, 10, 14, 0.58);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.22s ease;
+      }
+
+      .reader-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .reader-overlay {
+        inset: 28px auto 28px 50%;
+        width: min(820px, calc(100vw - 64px));
+        border-radius: 24px;
+        border: 1px solid var(--border);
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.5);
+        transform: translate(-50%, 18px) scale(0.98);
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      }
+
+      .reader-overlay.open {
+        transform: translate(-50%, 0) scale(1);
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .reader-header {
+        padding-top: 14px;
+        padding-bottom: 14px;
+        padding-left: 24px;
+        padding-right: 24px;
+        border-top-left-radius: 24px;
+        border-top-right-radius: 24px;
+      }
+
+      .reader-sources {
+        padding: 10px 24px;
+      }
+
+      .reader-scroll {
+        padding: 28px 36px 48px;
+        max-width: 740px;
+      }
+
+      .reader-title {
+        font-size: 31px;
+      }
+
+      .reader-content p {
+        font-size: 18px;
+        line-height: 1.78;
+      }
+    }
+
+    @media (min-width: 1180px) {
+      .feed-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 24px;
+      }
     }
   </style>
 </head>
 <body>
 
   <header>
-    <div class="top-bar">
-      <div class="brand">CleanReader<span class="dot">.</span><span class="sub">Ad-Free</span></div>
-      <button class="refresh-btn" id="refreshBtn">Frissítés</button>
+    <div class="header-inner">
+      <div class="top-bar">
+        <div class="brand">CleanReader<span class="dot">.</span><span class="sub">Ad-Free</span></div>
+        <div class="top-actions">
+          <span class="kbd-hint">ESC: bezárás • R: frissítés</span>
+          <button class="refresh-btn" id="refreshBtn">Frissítés</button>
+        </div>
+      </div>
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-cat="top">Vezető hírek</button>
+        <button class="tab" data-cat="tech">Tech & AI</button>
+        <button class="tab" data-cat="economy">Gazdaság</button>
+        <button class="tab" data-cat="culture">Kultúra</button>
+      </nav>
     </div>
-    <nav class="tabs" id="tabs">
-      <button class="tab active" data-cat="top">Vezető hírek</button>
-      <button class="tab" data-cat="tech">Tech & AI</button>
-      <button class="tab" data-cat="economy">Gazdaság</button>
-      <button class="tab" data-cat="culture">Kultúra</button>
-    </nav>
   </header>
 
-  <main id="feedContainer"></main>
+  <main id="feedContainer">
+    <div class="feed-grid" id="feedGrid"></div>
+  </main>
+
+  <div class="reader-backdrop" id="readerBackdrop"></div>
 
   <section class="reader-overlay" id="readerOverlay" aria-hidden="true">
     <div class="reader-header">
       <button class="reader-btn" id="closeReader">← Vissza</button>
-      <a class="reader-btn" id="openSafari" href="#" target="_blank" rel="noopener noreferrer">Safariban ↗</a>
+      <a class="reader-btn" id="openSafari" href="#" target="_blank" rel="noopener noreferrer">Eredeti cikk ↗</a>
     </div>
     <div class="reader-sources" id="readerSources" style="display:none;"></div>
     <article class="reader-scroll" id="readerBody"></article>
@@ -564,21 +798,27 @@
 
   <script>
     const feedContainer = document.getElementById('feedContainer');
+    const feedGrid = document.getElementById('feedGrid');
     const tabs = document.getElementById('tabs');
     const refreshBtn = document.getElementById('refreshBtn');
+    const readerBackdrop = document.getElementById('readerBackdrop');
     const readerOverlay = document.getElementById('readerOverlay');
     const readerSources = document.getElementById('readerSources');
     const readerBody = document.getElementById('readerBody');
     const closeReader = document.getElementById('closeReader');
     const openSafari = document.getElementById('openSafari');
 
-    const STORAGE_PREFIX = 'cleanreader_cluster_v2_';
+    const STORAGE_PREFIX = 'cleanreader_cluster_v3_';
     const CACHE_TTL_MS = 5 * 60 * 1000;
 
     let currentCategory = 'top';
     let articlesCache = {};
     let readerCache = {};
     let lastOpenedIndex = null;
+
+    function isDesktopView() {
+      return window.matchMedia('(min-width: 820px)').matches;
+    }
 
     function getStoredFeed(category) {
       try {
@@ -632,7 +872,7 @@
         renderCards(stored.items);
         if (Date.now() - stored.ts < CACHE_TTL_MS) return;
       } else {
-        feedContainer.innerHTML = `<div class="status-box">CleanReader friss lapszám összeállítása...</div>`;
+        feedGrid.innerHTML = `<div class="status-box">CleanReader friss lapszám összeállítása...</div>`;
       }
 
       refreshBtn.classList.add('loading');
@@ -644,7 +884,7 @@
         }
       } catch {
         if (!articlesCache[category] || !articlesCache[category].length) {
-          feedContainer.innerHTML = `<div class="status-box">Nem sikerült betölteni a híreket. Koppints a Frissítés gombra!</div>`;
+          feedGrid.innerHTML = `<div class="status-box">Nem sikerült betölteni a híreket. Kattints a Frissítés gombra!</div>`;
         }
       } finally {
         refreshBtn.classList.remove('loading');
@@ -665,12 +905,12 @@
 
     function renderCards(items) {
       if (!items.length) {
-        feedContainer.innerHTML = `<div class="status-box">Nincs megjeleníthető cikk ebben a rovatban.</div>`;
+        feedGrid.innerHTML = `<div class="status-box">Nincs megjeleníthető cikk ebben a rovatban.</div>`;
         return;
       }
 
       feedContainer.scrollTop = 0;
-      feedContainer.innerHTML = items.map((item, idx) => {
+      feedGrid.innerHTML = items.map((item, idx) => {
         const hasImage = Boolean(item.image);
         const related = Array.isArray(item.related) ? item.related : [];
         const hasRelated = related.length > 0;
@@ -722,7 +962,7 @@
         `;
       }).join('');
 
-      document.querySelectorAll('.card').forEach(card => {
+      feedGrid.querySelectorAll('.card').forEach(card => {
         card.addEventListener('click', (e) => {
           const idx = Number(card.dataset.idx);
           const groupItem = items[idx];
@@ -734,8 +974,9 @@
     }
 
     function scrollToCard(idx) {
+      if (isDesktopView()) return;
       if (idx === null || idx === undefined) return;
-      const targetWrapper = feedContainer.querySelector(`.card-wrapper[data-idx="${idx}"]`);
+      const targetWrapper = feedGrid.querySelector(`.card-wrapper[data-idx="${idx}"]`);
       if (!targetWrapper) return;
 
       const prevBehavior = feedContainer.style.scrollBehavior;
@@ -748,6 +989,7 @@
       readerOverlay.classList.remove('dragging');
       readerOverlay.style.transform = '';
       readerOverlay.classList.remove('open');
+      readerBackdrop.classList.remove('open');
       readerOverlay.setAttribute('aria-hidden', 'true');
 
       if (returnToCard && lastOpenedIndex !== null) {
@@ -761,7 +1003,7 @@
       const paragraphs = (data.paragraphs && data.paragraphs.length)
         ? data.paragraphs.map(p => `<p>${p}</p>`).join('')
         : `<p>${article.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
-           <p><a href="${data.finalUrl || article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább a cikkhez Safariban →</a></p>`;
+           <p><a href="${data.finalUrl || article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább az eredeti cikkhez →</a></p>`;
 
       const container = readerBody.querySelector('.reader-content');
       if (container) container.innerHTML = paragraphs;
@@ -793,7 +1035,7 @@
         if (container) {
           container.innerHTML = `
             <p>${article.excerpt || ''}</p>
-            <p><a href="${article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Megnyitás Safariban →</a></p>
+            <p><a href="${article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Megnyitás új lapon →</a></p>
           `;
         }
       }
@@ -830,17 +1072,20 @@
       readerOverlay.classList.remove('dragging');
       readerOverlay.style.transform = '';
       readerOverlay.classList.add('open');
+      readerBackdrop.classList.add('open');
       readerOverlay.setAttribute('aria-hidden', 'false');
 
       loadSingleArticleInReader(allVersions[activeVersionIndex]);
     }
 
+    // Mobil érintéses jobbra húzás (desktopon kikapcsolva)
     let swipeStartX = 0;
     let swipeStartY = 0;
     let isHorizontalSwipe = false;
     let swipeDeltaX = 0;
 
     readerOverlay.addEventListener('touchstart', (e) => {
+      if (isDesktopView()) return;
       if (!readerOverlay.classList.contains('open') || e.touches.length !== 1) return;
       if (e.target.closest('.reader-sources')) return;
       swipeStartX = e.touches[0].clientX;
@@ -851,6 +1096,7 @@
     }, { passive: true });
 
     readerOverlay.addEventListener('touchmove', (e) => {
+      if (isDesktopView()) return;
       if (!readerOverlay.classList.contains('open') || e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - swipeStartX;
       const dy = e.touches[0].clientY - swipeStartY;
@@ -889,6 +1135,27 @@
     readerOverlay.addEventListener('touchcancel', finishSwipe, { passive: true });
 
     closeReader.addEventListener('click', () => hideReader({ returnToCard: true }));
+    readerBackdrop.addEventListener('click', () => hideReader({ returnToCard: false }));
+
+    // Asztali billentyűparancsok (Escape: bezárás, R: frissítés, 1-4: rovatok)
+    document.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+
+      if (e.key === 'Escape' && readerOverlay.classList.contains('open')) {
+        hideReader({ returnToCard: false });
+        return;
+      }
+
+      if (!readerOverlay.classList.contains('open')) {
+        if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
+          loadFeed(currentCategory, true);
+        } else if (['1', '2', '3', '4'].includes(e.key)) {
+          const tabBtns = Array.from(tabs.querySelectorAll('.tab'));
+          const targetTab = tabBtns[Number(e.key) - 1];
+          if (targetTab) targetTab.click();
+        }
+      }
+    });
 
     tabs.addEventListener('click', (e) => {
       const btn = e.target.closest('.tab');

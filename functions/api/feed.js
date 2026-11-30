@@ -247,7 +247,7 @@ async function fetchWithTimeout(feedUrl, timeoutMs = 2800) {
   try {
     const res = await fetch(feedUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.3)' }
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.4)' }
     });
     if (!res.ok) return [];
     const xml = await res.text();
