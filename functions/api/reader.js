@@ -27,6 +27,18 @@ function resolveUrl(src, baseUrl) {
   }
 }
 
+function stripNoisyBlocks(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<nav[\s\S]*?<\/nav>/gi, '')
+    .replace(/<header[\s\S]*?<\/header>/gi, '')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, '')
+    .replace(/<aside[\s\S]*?<\/aside>/gi, '')
+    .replace(/<form[\s\S]*?<\/form>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '');
+}
+
 function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
   const imgRegex = /<img\b[^>]*>/gi;
   const images = [];
@@ -35,32 +47,51 @@ function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
   const normalizedHero = heroUrl ? resolveUrl(heroUrl, baseUrl) : '';
   if (normalizedHero) seen.add(normalizedHero);
 
+  const junkUrlRegex =
+    /icon|logo|avatar|author|szerzo|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|promo|sponsor|partner|related|ajanlo|kapcsolodo|reklam|hirdetes|svg|1x1|placeholder|blank/i;
+
+  const junkContextRegex =
+    /hirdetés|reklám|szponzorált|promóció|ajánló|kapcsolódó|ez is érdekelhet|további cikkek|legfrissebb|kövesd a telexet|hírlevél|cookie|süti/i;
+
   let match;
   while ((match = imgRegex.exec(scopeHtml)) !== null) {
     const tag = match[0];
+    const pos = match.index;
 
-    // Gyakori lazy-load attribútumok támogatása
     const rawSrcMatch =
       tag.match(/\bdata-src=["']([^"']+)["']/i) ||
       tag.match(/\bdata-lazy-src=["']([^"']+)["']/i) ||
+      tag.match(/\bdata-original=["']([^"']+)["']/i) ||
       tag.match(/\bsrc=["']([^"']+)["']/i);
 
     if (!rawSrcMatch) continue;
     const resolved = resolveUrl(rawSrcMatch[1].trim(), baseUrl);
     if (!resolved || !/^https?:\/\//i.test(resolved)) continue;
     if (seen.has(resolved)) continue;
+    if (junkUrlRegex.test(resolved)) continue;
 
-    // Kicsi vagy tipikusan nem cikkfotó képek kiszűrése
+    // Kicsi vagy extrém lapos/magas reklám- és sávképek kiszűrése
     const widthMatch = tag.match(/\bwidth=["']?(\d+)/i);
     const heightMatch = tag.match(/\bheight=["']?(\d+)/i);
     const w = widthMatch ? Number(widthMatch[1]) : 0;
     const h = heightMatch ? Number(heightMatch[1]) : 0;
-    if ((w > 0 && w < 220) || (h > 0 && h < 140)) continue;
+    if ((w > 0 && w < 260) || (h > 0 && h < 150)) continue;
+    if (w > 0 && h > 0) {
+      const ratio = w / h;
+      if (ratio > 2.8 || ratio < 0.45) continue;
+    }
+
+    // Környező HTML vizsgálata (pl. közvetlen előtte/utána lévő feliratok, ajánlódobozok)
+    const beforeSnippet = cleanText(scopeHtml.slice(Math.max(0, pos - 220), pos));
+    const afterSnippet = cleanText(scopeHtml.slice(pos + tag.length, pos + tag.length + 220));
+    const altMatch = tag.match(/\balt=["']([^"']*)["']/i);
+    const altText = altMatch ? cleanText(altMatch[1]) : '';
 
     if (
-      /icon|logo|avatar|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|svg|1x1/i.test(
-        resolved
-      )
+      junkContextRegex.test(tag) ||
+      junkContextRegex.test(altText) ||
+      junkContextRegex.test(beforeSnippet.slice(-80)) ||
+      junkContextRegex.test(afterSnippet.slice(0, 120))
     ) {
       continue;
     }
@@ -68,7 +99,8 @@ function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
     seen.add(resolved);
     images.push(resolved);
 
-    if (images.length >= 6) break;
+    // Legfeljebb 3 inline kép cikként, hogy ne legyen túlzsúfolt vagy zajos
+    if (images.length >= 3) break;
   }
 
   return images;
@@ -88,7 +120,7 @@ export async function onRequestGet(context) {
 
   const cache = caches.default;
   const cacheKey = new Request(
-    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&hero=${encodeURIComponent(heroUrl)}&v=img1`,
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&hero=${encodeURIComponent(heroUrl)}&v=img2`,
     { method: 'GET' }
   );
   const cached = await cache.match(cacheKey);
@@ -110,14 +142,7 @@ export async function onRequestGet(context) {
 
     const finalUrl = res.url;
     let html = await res.text();
-
-    html = html
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<nav[\s\S]*?<\/nav>/gi, '')
-      .replace(/<header[\s\S]*?<\/header>/gi, '')
-      .replace(/<footer[\s\S]*?<\/footer>/gi, '')
-      .replace(/<aside[\s\S]*?<\/aside>/gi, '');
+    html = stripNoisyBlocks(html);
 
     const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
     const scope = articleMatch ? articleMatch[1] : html;
