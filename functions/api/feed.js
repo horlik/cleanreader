@@ -57,6 +57,17 @@ function decodeEntities(str = '') {
     .trim();
 }
 
+function cleanExcerpt(text = '') {
+  return text
+    .replace(
+      /(Sajnáljuk, de bannoltuk a profilodat|Még nem erősítetted meg az e-mail címed|Gyűjts össze \d+ pontot a funkció használatához|Megerősítő e-mail újraküldése)[\s\S]*$/i,
+      ''
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
 function extractTag(block, tag) {
   const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i');
   const match = block.match(regex);
@@ -106,7 +117,7 @@ function parseRss(xml) {
         source: source || fallbackSource,
         link,
         pubDate,
-        excerpt: description.slice(0, 240),
+        excerpt: cleanExcerpt(description),
         image
       });
     }
@@ -126,7 +137,6 @@ function extractTokens(title) {
 function areSimilarStories(tokensA, timeA, tokensB, timeB) {
   if (!tokensA.size || !tokensB.size) return false;
 
-  // 48 óránál távolabbi cikkeket ne vonjunk össze
   if (timeA && timeB && Math.abs(timeA - timeB) > 48 * 3600 * 1000) {
     return false;
   }
@@ -166,7 +176,6 @@ function clusterStories(items) {
         articles: [item]
       });
     } else {
-      // Ugyanattól a forrástól érkező duplikációt kihagyjuk
       const alreadyHasSource = matchedCluster.articles.some(
         (a) => (a.source || '').toLowerCase().trim() === normSource
       );
@@ -178,7 +187,6 @@ function clusterStories(items) {
     }
   }
 
-  // Minden klaszterből kiválasztjuk a legjobb főkártyát (képes + frissebb előnyben)
   const grouped = clusters.map((c) => {
     const sorted = [...c.articles].sort((a, b) => {
       const imgDiff = Number(Boolean(b.image)) - Number(Boolean(a.image));
