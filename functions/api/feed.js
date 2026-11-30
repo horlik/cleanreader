@@ -11,16 +11,20 @@ const FEEDS = {
     'https://news.google.com/rss/search?q=mesterséges+intelligencia+OR+technológia&hl=hu&gl=HU&ceid=HU:hu',
     'https://hwsw.hu/xml/latest_news_rss.xml',
     'https://qubit.hu/feed'
+    'https://news.google.com/search?q=tech&hl=hu&gl=HU&ceid=HU%3Ahu',
   ],
   economy: [
     'https://www.portfolio.hu/rss/all.xml',
+    'https://eduline.hu/rss',
     'https://www.penzcentrum.hu/rss/all.xml',
+    'https://mfor.hu/rss',
     'https://news.google.com/rss/search?q=site:penzcentrum.hu&hl=hu&gl=HU&ceid=HU:hu',
     'https://news.google.com/rss/search?q=site:mfor.hu&hl=hu&gl=HU&ceid=HU:hu',
     'https://news.google.com/rss/search?q=gazdaság+OR+forint+OR+tőzsde&hl=hu&gl=HU&ceid=HU:hu'
   ],
   culture: [
     'https://hetediksor.hu/feed/',
+    'https://www.sorozatjunkie.hu/feed/',
     'https://news.google.com/rss/search?q=site:hetediksor.hu&hl=hu&gl=HU&ceid=HU:hu',
     'https://news.google.com/rss/search?q=kultúra+OR+színház+OR+film+OR+irodalom+OR+kiállítás&hl=hu&gl=HU&ceid=HU:hu',
     'https://telex.hu/rss/kult',
