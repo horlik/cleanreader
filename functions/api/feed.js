@@ -4,13 +4,11 @@ const FEEDS = {
     'https://telex.hu/rss',
     'https://24.hu/feed/',
     'https://444.hu/feed',
-    'https://telex.hu/rss/archivum?filters=%7B%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
     'https://hvg.hu/rss'
   ],
   tech: [
     'https://www.playdome.hu/rss/playdome.xml',
-    'https://telex.hu/rss/archivum?filters=%7B%22superTagSlugs%22%3A%5B%22techtud%22%5D%2C%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
-    'https://news.google.com/rss/search?q=mesterséges+intelligencia+OR+technológia&hl=hu&gl=HU&ceid=HU:hu',
+    'https://news.google.com/rss/search?q=mesters%C3%A9ges+intelligencia+OR+technol%C3%B3gia&hl=hu&gl=HU&ceid=HU:hu',
     'https://hwsw.hu/xml/latest_news_rss.xml',
     'https://qubit.hu/feed',
     'https://news.google.com/rss/search?q=tech&hl=hu&gl=HU&ceid=HU:hu'
@@ -20,17 +18,13 @@ const FEEDS = {
     'https://eduline.hu/rss',
     'https://www.penzcentrum.hu/rss/all.xml',
     'https://mfor.hu/rss',
-    'https://news.google.com/rss/search?q=site:penzcentrum.hu&hl=hu&gl=HU&ceid=HU:hu',
-    'https://news.google.com/rss/search?q=site:mfor.hu&hl=hu&gl=HU&ceid=HU:hu',
-    'https://news.google.com/rss/search?q=gazdaság+OR+forint+OR+tőzsde&hl=hu&gl=HU&ceid=HU:hu'
+    'https://news.google.com/rss/search?q=gazdas%C3%A1g+OR+forint+OR+t%C5%91zsde&hl=hu&gl=HU&ceid=HU:hu'
   ],
   culture: [
     'https://hetediksor.hu/feed/',
-    'https://www.mafab.hu/rss',
-    'https://news.google.com/rss/search?q=site:hetediksor.hu&hl=hu&gl=HU&ceid=HU:hu',
-    'https://news.google.com/rss/search?q=kultúra+OR+színház+OR+film+OR+irodalom+OR+kiállítás&hl=hu&gl=HU&ceid=HU:hu',
-    'https://telex.hu/rss/archivum?filters=%7B%22superTagSlugs%22%3A%5B%22eletmod%22%5D%2C%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
-    'https://hvg.hu/rss/kultura'
+    'https://www.sorozatjunkie.hu/feed/',
+    'https://hvg.hu/rss/kultura',
+    'https://news.google.com/rss/search?q=kult%C3%BAra+OR+sz%C3%ADnh%C3%A1z+OR+film+OR+irodalom&hl=hu&gl=HU&ceid=HU:hu'
   ]
 };
 
@@ -91,7 +85,6 @@ function isXPostItem(title = '', link = '') {
 function isJunkFeedImage(url = '') {
   if (!url) return true;
   if (url.includes('googleusercontent.com/proxy')) return true;
-  // 24.hu / hasonló CMS kivágott/archív k_ variánsai gyakran nem a fő cikkfotót adják
   if (/\/app\/uploads\/\d{4}\/\d{2}\/k_/i.test(url)) return true;
   if (/icon|logo|avatar|sprite|pixel|tracking|banner|promo|sponsor|placeholder|blank/i.test(url)) return true;
   return false;
@@ -99,9 +92,22 @@ function isJunkFeedImage(url = '') {
 
 function extractTag(block, tag) {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(`<${escaped}[^>]*>([\s\S]*?)<\\/${escaped}>`, 'i');
+  const regex = new RegExp(`<${escaped}[^>]*>([\\s\\S]*?)<\\/${escaped}>`, 'i');
   const match = block.match(regex);
   return match ? match[1].trim() : '';
+}
+
+function extractLink(block) {
+  const rawLink = decodeEntities(extractTag(block, 'link'));
+  if (rawLink && /^https?:\/\//i.test(rawLink)) return rawLink;
+
+  const attrLink = block.match(/<link[^>]+href=["']([^"']+)["']/i);
+  if (attrLink && attrLink[1]) return decodeEntities(attrLink[1]);
+
+  const guid = decodeEntities(extractTag(block, 'guid'));
+  if (guid && /^https?:\/\//i.test(guid)) return guid;
+
+  return '';
 }
 
 function extractImage(block) {
@@ -122,16 +128,20 @@ function extractImage(block) {
 
 function parseRss(xml) {
   const items = [];
-  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  const itemRegex = /<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi;
   let match;
 
   while ((match = itemRegex.exec(xml)) !== null) {
     const block = match[1];
     let rawTitle = decodeEntities(extractTag(block, 'title'));
     let source = decodeEntities(extractTag(block, 'source'));
-    const link = decodeEntities(extractTag(block, 'link'));
-    const pubDate = extractTag(block, 'pubDate');
-    const rawDesc = extractTag(block, 'description') || extractTag(block, 'content:encoded');
+    const link = extractLink(block);
+    const pubDate = extractTag(block, 'pubDate') || extractTag(block, 'published') || extractTag(block, 'updated');
+    const rawDesc =
+      extractTag(block, 'description') ||
+      extractTag(block, 'content:encoded') ||
+      extractTag(block, 'summary') ||
+      extractTag(block, 'content');
     const description = decodeEntities(rawDesc);
     const image = extractImage(block);
 
@@ -229,7 +239,6 @@ function clusterStories(items) {
   }
 
   const grouped = clusters.map((c) => {
-    // Frissesség szerint rendezünk, hogy ne egy másik forrás fotója írja felül a legfrissebb vezércikket
     const sorted = [...c.articles].sort((a, b) => {
       const timeDiff = new Date(b.pubDate || 0) - new Date(a.pubDate || 0);
       if (Math.abs(timeDiff) > 3600 * 1000) return timeDiff;
@@ -257,17 +266,21 @@ function clusterStories(items) {
   return grouped.map(({ _sortTs, ...rest }) => rest);
 }
 
-async function fetchWithTimeout(feedUrl, timeoutMs = 2800) {
+async function fetchWithTimeout(feedUrl, timeoutMs = 4500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(feedUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.5)' }
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.6)',
+        'Accept': 'application/rss+xml, application/xml, text/xml, */*'
+      }
     });
     if (!res.ok) return [];
-    const xml = await res.text();
-    return parseRss(xml);
+    const text = await res.text();
+    return parseRss(text);
   } catch {
     return [];
   } finally {
@@ -281,7 +294,7 @@ export async function onRequestGet(context) {
   const forceRefresh = url.searchParams.get('fresh') === '1';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster4`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster5`, { method: 'GET' });
 
   if (!forceRefresh) {
     const cachedResponse = await cache.match(cacheKey);
@@ -292,7 +305,7 @@ export async function onRequestGet(context) {
 
   const urls = FEEDS[cat] || FEEDS.top;
   const results = await Promise.allSettled(
-    urls.map((feedUrl) => fetchWithTimeout(feedUrl, 2800))
+    urls.map((feedUrl) => fetchWithTimeout(feedUrl, 4500))
   );
 
   const seenUrls = new Set();
@@ -312,14 +325,17 @@ export async function onRequestGet(context) {
 
   rawMerged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
   const clustered = clusterStories(rawMerged);
+  const finalItems = clustered.slice(0, 35);
 
-  const response = new Response(JSON.stringify({ items: clustered.slice(0, 35) }), {
+  const response = new Response(JSON.stringify({ items: finalItems }), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=300, s-maxage=300'
+      'Cache-Control': finalItems.length > 0 ? 'public, max-age=300, s-maxage=300' : 'no-store'
     }
   });
 
-  context.waitUntil(cache.put(cacheKey, response.clone()));
+  if (finalItems.length > 0) {
+    context.waitUntil(cache.put(cacheKey, response.clone()));
+  }
   return response;
 }
