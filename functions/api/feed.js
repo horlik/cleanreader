@@ -2,7 +2,9 @@ const FEEDS = {
   top: [
     'https://news.google.com/rss?hl=hu&gl=HU&ceid=HU:hu',
     'https://telex.hu/rss',
-    'https://24.hu/feed/'
+    'https://24.hu/feed/',
+    'https://444.hu/feed',
+    'https://hvg.hu/rss'
   ],
   tech: [
     'https://news.google.com/rss/search?q=mesterséges+intelligencia+OR+technológia&hl=hu&gl=HU&ceid=HU:hu',
@@ -13,13 +15,10 @@ const FEEDS = {
     'https://www.portfolio.hu/rss/all.xml',
     'https://news.google.com/rss/search?q=gazdaság+OR+forint+OR+tőzsde&hl=hu&gl=HU&ceid=HU:hu'
   ],
-  hungary: [
-    'https://telex.hu/rss',
-    'https://444.hu/feed',
-    'https://hvg.hu/rss'
-  ],
-  local: [
-    'https://news.google.com/rss/search?q=Pest+vármegye+OR+Vác+OR+Dunakanyar&hl=hu&gl=HU&ceid=HU:hu'
+  culture: [
+    'https://news.google.com/rss/search?q=kultúra+OR+színház+OR+film+OR+irodalom+OR+kiállítás&hl=hu&gl=HU&ceid=HU:hu',
+    'https://telex.hu/rss/kult',
+    'https://hvg.hu/rss/kultura'
   ]
 };
 
@@ -121,7 +120,7 @@ export async function onRequestGet(context) {
 
   merged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
 
-  return new Response(JSON.stringify({ items: merged.slice(0, 35) }), {
+  return new Response(JSON.stringify({ items: merged.slice(0, 40) }), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'public, max-age=600'
