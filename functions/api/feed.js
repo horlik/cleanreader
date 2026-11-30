@@ -59,16 +59,16 @@ function decodeEntities(str = '') {
 
 function cleanExcerpt(text = '') {
   const cutPatterns = [
-    /sajnáljuk,\s*de\s*bannoltuk/i,
-    /bannoltuk\s+a\s+profilodat/i,
-    /még\s+nem\s+erősítetted\s+meg\s+az\s+e-?mail/i,
-    /erősítetted\s+meg\s+az\s+e-?mail\s+címed/i,
-    /gyűjts\s+össze\s+\d+\s+pontot/i,
+    /sajnáljuk.{0,30}bannolt/i,
+    /bannoltuk\s+a\s+profil/i,
+    /nem\s+erősítetted\s+meg.{0,25}mail/i,
+    /erősítetted\s+meg\s+az\s+e-?mail/i,
+    /gyűjts\s+össze.{0,20}pontot/i,
     /pontot\s+a\s+funkció\s+használatához/i,
-    /megerősítő\s+e-?mail\s+újraküldése/i
+    /megerősítő\s+e-?mail/i
   ];
 
-  let cleaned = text;
+  let cleaned = String(text || '');
   for (const pat of cutPatterns) {
     const idx = cleaned.search(pat);
     if (idx !== -1) {
@@ -80,6 +80,12 @@ function cleanExcerpt(text = '') {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 240);
+}
+
+function isXPostItem(title = '', link = '') {
+  const hasXMarker = /(?:^|\s)[\[(]X[\])](\s|$)/i.test(title);
+  const isXDomain = /^https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\//i.test(link);
+  return hasXMarker || isXDomain;
 }
 
 function extractTag(block, tag) {
@@ -120,6 +126,10 @@ function parseRss(xml) {
       rawTitle = parts.join(' - ');
     } else if (source && rawTitle.endsWith(` - ${source}`)) {
       rawTitle = rawTitle.slice(0, -(source.length + 3));
+    }
+
+    if (isXPostItem(rawTitle, link)) {
+      continue;
     }
 
     if (rawTitle && link) {
@@ -255,7 +265,7 @@ export async function onRequestGet(context) {
   const forceRefresh = url.searchParams.get('fresh') === '1';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster2`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster3`, { method: 'GET' });
 
   if (!forceRefresh) {
     const cachedResponse = await cache.match(cacheKey);
