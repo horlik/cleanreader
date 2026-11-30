@@ -6,6 +6,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="CleanReader" />
+  <meta name="theme-color" content="#0b0c10" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.json" />
   <title>CleanReader</title>
   <style>
@@ -326,7 +328,6 @@
       font-size: 13.5px;
     }
 
-    /* Összevont kapcsolódó cikkek blokk a kártyán */
     .related-box {
       background: var(--sub-bg);
       border: 1px solid var(--border);
@@ -411,7 +412,6 @@
       font-size: 14.5px;
     }
 
-    /* Beépített reklámmentes Olvasó nézet */
     .reader-overlay {
       position: fixed;
       inset: 0;
@@ -459,7 +459,6 @@
       cursor: pointer;
     }
 
-    /* Olvasón belüli forrásváltó pirulák */
     .reader-sources {
       display: flex;
       gap: 7px;
@@ -573,7 +572,7 @@
     const closeReader = document.getElementById('closeReader');
     const openSafari = document.getElementById('openSafari');
 
-    const STORAGE_PREFIX = 'cleanreader_cluster_v1_';
+    const STORAGE_PREFIX = 'cleanreader_cluster_v2_';
     const CACHE_TTL_MS = 5 * 60 * 1000;
 
     let currentCategory = 'top';
@@ -902,6 +901,12 @@
     refreshBtn.addEventListener('click', () => loadFeed(currentCategory, true));
 
     loadFeed('top').then(() => prefetchOtherCategories());
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
