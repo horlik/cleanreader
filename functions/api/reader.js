@@ -31,12 +31,39 @@ function stripNoisyBlocks(html) {
   return html
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<template[\s\S]*?<\/template>/gi, '')
     .replace(/<nav[\s\S]*?<\/nav>/gi, '')
     .replace(/<header[\s\S]*?<\/header>/gi, '')
     .replace(/<footer[\s\S]*?<\/footer>/gi, '')
     .replace(/<aside[\s\S]*?<\/aside>/gi, '')
     .replace(/<form[\s\S]*?<\/form>/gi, '')
     .replace(/<iframe[\s\S]*?<\/iframe>/gi, '');
+}
+
+function isHiddenTag(tag = '', beforeSnippet = '') {
+  if (
+    /\bhidden\b/i.test(tag) ||
+    /\baria-hidden=["']true["']/i.test(tag) ||
+    /style=["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)/i.test(tag)
+  ) {
+    return true;
+  }
+
+  // Ha az img közvetlenül egy rejtettnek látszó nyitótag után van
+  const lastOpenTagMatch = beforeSnippet.match(/<([a-z0-9-]+)\b[^>]*>\s*$/i);
+  if (lastOpenTagMatch) {
+    const parentTag = lastOpenTagMatch[0];
+    if (
+      /\bhidden\b/i.test(parentTag) ||
+      /\baria-hidden=["']true["']/i.test(parentTag) ||
+      /style=["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)/i.test(parentTag)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
@@ -48,7 +75,7 @@ function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
   if (normalizedHero) seen.add(normalizedHero);
 
   const junkUrlRegex =
-    /icon|logo|avatar|author|szerzo|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|promo|sponsor|partner|related|ajanlo|kapcsolodo|reklam|hirdetes|svg|1x1|placeholder|blank/i;
+    /icon|logo|avatar|author|szerzo|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|promo|sponsor|partner|related|ajanlo|kapcsolodo|reklam|hirdetes|svg|1x1|placeholder|blank|default[-_]?img|no[-_]?image/i;
 
   const junkContextRegex =
     /hirdetés|reklám|szponzorált|promóció|ajánló|kapcsolódó|ez is érdekelhet|további cikkek|legfrissebb|kövesd a telexet|hírlevél|cookie|süti/i;
@@ -57,6 +84,9 @@ function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
   while ((match = imgRegex.exec(scopeHtml)) !== null) {
     const tag = match[0];
     const pos = match.index;
+    const rawBefore = scopeHtml.slice(Math.max(0, pos - 260), pos);
+
+    if (isHiddenTag(tag, rawBefore)) continue;
 
     const rawSrcMatch =
       tag.match(/\bdata-src=["']([^"']+)["']/i) ||
@@ -70,7 +100,6 @@ function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
     if (seen.has(resolved)) continue;
     if (junkUrlRegex.test(resolved)) continue;
 
-    // Kicsi vagy extrém lapos/magas reklám- és sávképek kiszűrése
     const widthMatch = tag.match(/\bwidth=["']?(\d+)/i);
     const heightMatch = tag.match(/\bheight=["']?(\d+)/i);
     const w = widthMatch ? Number(widthMatch[1]) : 0;
@@ -81,8 +110,7 @@ function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
       if (ratio > 2.8 || ratio < 0.45) continue;
     }
 
-    // Környező HTML vizsgálata (pl. közvetlen előtte/utána lévő feliratok, ajánlódobozok)
-    const beforeSnippet = cleanText(scopeHtml.slice(Math.max(0, pos - 220), pos));
+    const beforeSnippet = cleanText(rawBefore);
     const afterSnippet = cleanText(scopeHtml.slice(pos + tag.length, pos + tag.length + 220));
     const altMatch = tag.match(/\balt=["']([^"']*)["']/i);
     const altText = altMatch ? cleanText(altMatch[1]) : '';
@@ -99,7 +127,6 @@ function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
     seen.add(resolved);
     images.push(resolved);
 
-    // Legfeljebb 3 inline kép cikként, hogy ne legyen túlzsúfolt vagy zajos
     if (images.length >= 3) break;
   }
 
@@ -120,7 +147,7 @@ export async function onRequestGet(context) {
 
   const cache = caches.default;
   const cacheKey = new Request(
-    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&hero=${encodeURIComponent(heroUrl)}&v=img2`,
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&hero=${encodeURIComponent(heroUrl)}&v=img3`,
     { method: 'GET' }
   );
   const cached = await cache.match(cacheKey);
