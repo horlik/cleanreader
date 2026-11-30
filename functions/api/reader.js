@@ -1,0 +1,70 @@
+function cleanText(html) {
+  return html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export async function onRequestGet(context) {
+  const reqUrl = new URL(context.request.url);
+  const targetUrl = reqUrl.searchParams.get('url');
+
+  if (!targetUrl) {
+    return new Response(JSON.stringify({ error: 'Hiányzó URL' }), { status: 400 });
+  }
+
+  try {
+    const res = await fetch(targetUrl, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8'
+      }
+    });
+
+    const finalUrl = res.url;
+    let html = await res.text();
+
+    // Zavaró blokkok eltávolítása
+    html = html
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<nav[\s\S]*?<\/nav>/gi, '')
+      .replace(/<header[\s\S]*?<\/header>/gi, '')
+      .replace(/<footer[\s\S]*?<\/footer>/gi, '')
+      .replace(/<aside[\s\S]*?<\/aside>/gi, '');
+
+    // Ha van <article> tag, arra szűkítünk
+    const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+    const scope = articleMatch ? articleMatch[1] : html;
+
+    const pRegex = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+    const paragraphs = [];
+    let m;
+
+    while ((m = pRegex.exec(scope)) !== null) {
+      const text = cleanText(m[1]);
+      // Rövid navigációs vagy cookie szövegek kiszűrése
+      if (text.length >= 45 && !/cookie|süti|adatvédelmi|feliratkozás|hírlevél/i.test(text)) {
+        paragraphs.push(text);
+      }
+    }
+
+    return new Response(JSON.stringify({ finalUrl, paragraphs }), {
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=1800'
+      }
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ finalUrl: targetUrl, paragraphs: [] }), {
+      headers: { 'Content-Type': 'application/json; charset=utf-8' }
+    });
+  }
+}
