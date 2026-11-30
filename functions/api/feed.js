@@ -7,18 +7,26 @@ const FEEDS = {
     'https://hvg.hu/rss'
   ],
   tech: [
+    'https://www.playdome.hu/rss/playdome.xml',
     'https://news.google.com/rss/search?q=mesterséges+intelligencia+OR+technológia&hl=hu&gl=HU&ceid=HU:hu',
     'https://hwsw.hu/xml/latest_news_rss.xml',
     'https://qubit.hu/feed'
   ],
   economy: [
     'https://www.portfolio.hu/rss/all.xml',
+    'https://www.penzcentrum.hu/rss/all.xml',
+    'https://news.google.com/rss/search?q=site:penzcentrum.hu&hl=hu&gl=HU&ceid=HU:hu',
+    'https://news.google.com/rss/search?q=site:mfor.hu&hl=hu&gl=HU&ceid=HU:hu',
     'https://news.google.com/rss/search?q=gazdaság+OR+forint+OR+tőzsde&hl=hu&gl=HU&ceid=HU:hu'
   ],
   culture: [
+    'https://hetediksor.hu/feed/',
+    'https://news.google.com/rss/search?q=site:hetediksor.hu&hl=hu&gl=HU&ceid=HU:hu',
     'https://news.google.com/rss/search?q=kultúra+OR+színház+OR+film+OR+irodalom+OR+kiállítás&hl=hu&gl=HU&ceid=HU:hu',
     'https://telex.hu/rss/kult',
-    'https://hvg.hu/rss/kultura'
+    'https://hvg.hu/rss/kultura',
+    'https://news.google.com/rss/search?q=site:sorozatjunkie.hu&hl=hu&gl=HU&ceid=HU:hu',
+    'https://news.google.com/rss/search?q=site:eduline.hu&hl=hu&gl=HU&ceid=HU:hu'
   ]
 };
 
