@@ -62,7 +62,6 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Fejléc */
     header {
       flex: 0 0 auto;
       z-index: 20;
@@ -193,7 +192,6 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
     }
 
-    /* Fő feed terület (mobilon full-height snap) */
     main {
       flex: 1 1 auto;
       min-height: 0;
@@ -460,7 +458,6 @@
       grid-column: 1 / -1;
     }
 
-    /* Olvasó nézet (mobilon teljes képernyős slide-in) */
     .reader-backdrop {
       display: none;
     }
@@ -599,9 +596,16 @@
       color: var(--text);
     }
 
-    /* ============================================================
-       ASZTALI BÖNGÉSZŐ ÉS TABLET NÉZET (>= 820px)
-       ============================================================ */
+    .reader-inline-img {
+      width: 100%;
+      max-height: 340px;
+      object-fit: cover;
+      border-radius: 16px;
+      margin: 6px 0 20px;
+      border: 1px solid var(--border);
+      display: block;
+    }
+
     @media (min-width: 820px) {
       .top-bar {
         padding: 14px 24px 10px;
@@ -688,7 +692,6 @@
         -webkit-line-clamp: 3;
       }
 
-      /* Asztali modal-szerű olvasónézet sötétített háttérrel */
       .reader-backdrop {
         display: block;
         position: fixed;
@@ -1000,13 +1003,47 @@
 
     function renderReaderBody(article, data) {
       if (data.finalUrl) openSafari.href = data.finalUrl;
-      const paragraphs = (data.paragraphs && data.paragraphs.length)
-        ? data.paragraphs.map(p => `<p>${p}</p>`).join('')
-        : `<p>${article.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
-           <p><a href="${data.finalUrl || article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább az eredeti cikkhez →</a></p>`;
 
       const container = readerBody.querySelector('.reader-content');
-      if (container) container.innerHTML = paragraphs;
+      if (!container) return;
+
+      const paragraphs = Array.isArray(data.paragraphs) ? data.paragraphs : [];
+      const images = Array.isArray(data.images) ? data.images : [];
+
+      if (!paragraphs.length) {
+        const extraImgs = images
+          .map((src) => `<img class="reader-inline-img" src="${src}" alt="" loading="lazy" onerror="this.remove()">`)
+          .join('');
+        container.innerHTML = `
+          <p>${article.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
+          ${extraImgs}
+          <p><a href="${data.finalUrl || article.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább az eredeti cikkhez →</a></p>
+        `;
+        return;
+      }
+
+      const step = Math.max(2, Math.floor(paragraphs.length / (images.length + 1)));
+      let imgIdx = 0;
+      const parts = [];
+
+      paragraphs.forEach((p, i) => {
+        parts.push(`<p>${p}</p>`);
+        if (imgIdx < images.length && (i + 1) % step === 0 && i < paragraphs.length - 1) {
+          parts.push(
+            `<img class="reader-inline-img" src="${images[imgIdx]}" alt="" loading="lazy" onerror="this.remove()">`
+          );
+          imgIdx++;
+        }
+      });
+
+      while (imgIdx < images.length) {
+        parts.push(
+          `<img class="reader-inline-img" src="${images[imgIdx]}" alt="" loading="lazy" onerror="this.remove()">`
+        );
+        imgIdx++;
+      }
+
+      container.innerHTML = parts.join('');
     }
 
     async function loadSingleArticleInReader(article) {
@@ -1020,15 +1057,17 @@
         <div class="reader-content"><p>Reklámmentes olvasónézet betöltése...</p></div>
       `;
 
-      if (readerCache[article.link]) {
-        renderReaderBody(article, readerCache[article.link]);
+      const cacheKey = `${article.link}__${article.image || ''}`;
+      if (readerCache[cacheKey]) {
+        renderReaderBody(article, readerCache[cacheKey]);
         return;
       }
 
       try {
-        const res = await fetch(`/api/reader?url=${encodeURIComponent(article.link)}`);
+        const heroParam = article.image ? `&hero=${encodeURIComponent(article.image)}` : '';
+        const res = await fetch(`/api/reader?url=${encodeURIComponent(article.link)}${heroParam}`);
         const data = await res.json();
-        readerCache[article.link] = data;
+        readerCache[cacheKey] = data;
         renderReaderBody(article, data);
       } catch {
         const container = readerBody.querySelector('.reader-content');
@@ -1078,7 +1117,6 @@
       loadSingleArticleInReader(allVersions[activeVersionIndex]);
     }
 
-    // Mobil érintéses jobbra húzás (desktopon kikapcsolva)
     let swipeStartX = 0;
     let swipeStartY = 0;
     let isHorizontalSwipe = false;
@@ -1137,7 +1175,6 @@
     closeReader.addEventListener('click', () => hideReader({ returnToCard: true }));
     readerBackdrop.addEventListener('click', () => hideReader({ returnToCard: false }));
 
-    // Asztali billentyűparancsok (Escape: bezárás, R: frissítés, 1-4: rovatok)
     document.addEventListener('keydown', (e) => {
       if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
 

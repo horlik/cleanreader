@@ -19,9 +19,65 @@ function isNoiseParagraph(text) {
   );
 }
 
+function resolveUrl(src, baseUrl) {
+  try {
+    return new URL(src, baseUrl).href;
+  } catch {
+    return '';
+  }
+}
+
+function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
+  const imgRegex = /<img\b[^>]*>/gi;
+  const images = [];
+  const seen = new Set();
+
+  const normalizedHero = heroUrl ? resolveUrl(heroUrl, baseUrl) : '';
+  if (normalizedHero) seen.add(normalizedHero);
+
+  let match;
+  while ((match = imgRegex.exec(scopeHtml)) !== null) {
+    const tag = match[0];
+
+    // Gyakori lazy-load attribútumok támogatása
+    const rawSrcMatch =
+      tag.match(/\bdata-src=["']([^"']+)["']/i) ||
+      tag.match(/\bdata-lazy-src=["']([^"']+)["']/i) ||
+      tag.match(/\bsrc=["']([^"']+)["']/i);
+
+    if (!rawSrcMatch) continue;
+    const resolved = resolveUrl(rawSrcMatch[1].trim(), baseUrl);
+    if (!resolved || !/^https?:\/\//i.test(resolved)) continue;
+    if (seen.has(resolved)) continue;
+
+    // Kicsi vagy tipikusan nem cikkfotó képek kiszűrése
+    const widthMatch = tag.match(/\bwidth=["']?(\d+)/i);
+    const heightMatch = tag.match(/\bheight=["']?(\d+)/i);
+    const w = widthMatch ? Number(widthMatch[1]) : 0;
+    const h = heightMatch ? Number(heightMatch[1]) : 0;
+    if ((w > 0 && w < 220) || (h > 0 && h < 140)) continue;
+
+    if (
+      /icon|logo|avatar|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|svg|1x1/i.test(
+        resolved
+      )
+    ) {
+      continue;
+    }
+
+    seen.add(resolved);
+    images.push(resolved);
+
+    if (images.length >= 6) break;
+  }
+
+  return images;
+}
+
 export async function onRequestGet(context) {
   const reqUrl = new URL(context.request.url);
   const targetUrl = reqUrl.searchParams.get('url');
+  const heroUrl = reqUrl.searchParams.get('hero') || '';
 
   if (!targetUrl) {
     return new Response(JSON.stringify({ error: 'Hiányzó URL' }), {
@@ -32,7 +88,7 @@ export async function onRequestGet(context) {
 
   const cache = caches.default;
   const cacheKey = new Request(
-    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&v=clean1`,
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&hero=${encodeURIComponent(heroUrl)}&v=img1`,
     { method: 'GET' }
   );
   const cached = await cache.match(cacheKey);
@@ -66,6 +122,8 @@ export async function onRequestGet(context) {
     const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
     const scope = articleMatch ? articleMatch[1] : html;
 
+    const images = extractArticleImages(scope, finalUrl, heroUrl);
+
     const pRegex = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
     const paragraphs = [];
     let m;
@@ -77,19 +135,19 @@ export async function onRequestGet(context) {
       }
     }
 
-    const response = new Response(JSON.stringify({ finalUrl, paragraphs }), {
+    const response = new Response(JSON.stringify({ finalUrl, paragraphs, images }), {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'public, max-age=1800, s-maxage=1800'
       }
     });
 
-    if (paragraphs.length > 0) {
+    if (paragraphs.length > 0 || images.length > 0) {
       context.waitUntil(cache.put(cacheKey, response.clone()));
     }
     return response;
   } catch {
-    return new Response(JSON.stringify({ finalUrl: targetUrl, paragraphs: [] }), {
+    return new Response(JSON.stringify({ finalUrl: targetUrl, paragraphs: [], images: [] }), {
       headers: { 'Content-Type': 'application/json; charset=utf-8' }
     });
   } finally {
