@@ -4,10 +4,11 @@ const FEEDS = {
     'https://telex.hu/rss',
     'https://24.hu/feed/',
     'https://444.hu/feed',
+    'https://telex.hu/rss/archivum?filters=%7B%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
     'https://hvg.hu/rss'
   ],
   tech: [
-    'https://feeder.co/hu/discover/b33d13e2bf/telex-hu-rss-archivum',
+    'https://telex.hu/rss/archivum?filters=%7B%22superTagSlugs%22%3A%5B%22techtud%22%5D%2C%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
     'https://news.google.com/rss/search?q=mesterséges+intelligencia+OR+technológia&hl=hu&gl=HU&ceid=HU:hu',
     'https://hwsw.hu/xml/latest_news_rss.xml',
     'https://qubit.hu/feed',
@@ -27,7 +28,7 @@ const FEEDS = {
     'https://www.sorozatjunkie.hu/feed/',
     'https://news.google.com/rss/search?q=site:hetediksor.hu&hl=hu&gl=HU&ceid=HU:hu',
     'https://news.google.com/rss/search?q=kultúra+OR+színház+OR+film+OR+irodalom+OR+kiállítás&hl=hu&gl=HU&ceid=HU:hu',
-    'https://feeder.co/hu/discover/90029073fa/telex-hu-rss-archivum',
+    'https://telex.hu/rss/archivum?filters=%7B%22superTagSlugs%22%3A%5B%22eletmod%22%5D%2C%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
     'https://hvg.hu/rss/kultura'
     
   ]
