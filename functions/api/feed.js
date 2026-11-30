@@ -88,19 +88,34 @@ function isXPostItem(title = '', link = '') {
   return hasXMarker || isXDomain;
 }
 
+function isJunkFeedImage(url = '') {
+  if (!url) return true;
+  if (url.includes('googleusercontent.com/proxy')) return true;
+  // 24.hu / hasonló CMS kivágott/archív k_ variánsai gyakran nem a fő cikkfotót adják
+  if (/\/app\/uploads\/\d{4}\/\d{2}\/k_/i.test(url)) return true;
+  if (/icon|logo|avatar|sprite|pixel|tracking|banner|promo|sponsor|placeholder|blank/i.test(url)) return true;
+  return false;
+}
+
 function extractTag(block, tag) {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(`<${escaped}[^>]*>([\\s\\S]*?)<\\/${escaped}>`, 'i');
+  const regex = new RegExp(`<${escaped}[^>]*>([\s\S]*?)<\\/${escaped}>`, 'i');
   const match = block.match(regex);
   return match ? match[1].trim() : '';
 }
 
 function extractImage(block) {
-  const mediaMatch = block.match(/<(?:media:content|media:thumbnail|enclosure)[^>]+url=["']([^"']+)["']/i);
-  if (mediaMatch) return mediaMatch[1];
+  const mediaMatches = [...block.matchAll(/<(?:media:content|media:thumbnail|enclosure)[^>]+url=["']([^"']+)["']/gi)];
+  for (const m of mediaMatches) {
+    const u = decodeEntities(m[1]);
+    if (!isJunkFeedImage(u)) return u;
+  }
 
-  const imgMatch = block.match(/<img[^>]+src=["']([^"']+)["']/i);
-  if (imgMatch && !imgMatch[1].includes('googleusercontent.com/proxy')) return imgMatch[1];
+  const imgMatches = [...block.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)];
+  for (const m of imgMatches) {
+    const u = decodeEntities(m[1]);
+    if (!isJunkFeedImage(u)) return u;
+  }
 
   return '';
 }
@@ -214,10 +229,11 @@ function clusterStories(items) {
   }
 
   const grouped = clusters.map((c) => {
+    // Frissesség szerint rendezünk, hogy ne egy másik forrás fotója írja felül a legfrissebb vezércikket
     const sorted = [...c.articles].sort((a, b) => {
-      const imgDiff = Number(Boolean(b.image)) - Number(Boolean(a.image));
-      if (imgDiff !== 0) return imgDiff;
-      return new Date(b.pubDate || 0) - new Date(a.pubDate || 0);
+      const timeDiff = new Date(b.pubDate || 0) - new Date(a.pubDate || 0);
+      if (Math.abs(timeDiff) > 3600 * 1000) return timeDiff;
+      return Number(Boolean(b.image)) - Number(Boolean(a.image));
     });
 
     const lead = sorted[0];
@@ -247,7 +263,7 @@ async function fetchWithTimeout(feedUrl, timeoutMs = 2800) {
   try {
     const res = await fetch(feedUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.4)' }
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.5)' }
     });
     if (!res.ok) return [];
     const xml = await res.text();
@@ -265,7 +281,7 @@ export async function onRequestGet(context) {
   const forceRefresh = url.searchParams.get('fresh') === '1';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster3`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster4`, { method: 'GET' });
 
   if (!forceRefresh) {
     const cachedResponse = await cache.match(cacheKey);
