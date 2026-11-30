@@ -10,8 +10,8 @@ const FEEDS = {
     'https://www.playdome.hu/rss/playdome.xml',
     'https://news.google.com/rss/search?q=mesterséges+intelligencia+OR+technológia&hl=hu&gl=HU&ceid=HU:hu',
     'https://hwsw.hu/xml/latest_news_rss.xml',
-    'https://qubit.hu/feed'
-    'https://news.google.com/search?q=tech&hl=hu&gl=HU&ceid=HU%3Ahu'
+    'https://qubit.hu/feed',
+    'https://news.google.com/rss/search?q=tech&hl=hu&gl=HU&ceid=HU:hu'
   ],
   economy: [
     'https://www.portfolio.hu/rss/all.xml',
