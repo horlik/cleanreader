@@ -19,8 +19,17 @@ export async function onRequestGet(context) {
     return new Response(JSON.stringify({ error: 'Hiányzó URL' }), { status: 400 });
   }
 
+  const cache = caches.default;
+  const cacheKey = new Request(`${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}`, { method: 'GET' });
+  const cached = await cache.match(cacheKey);
+  if (cached) return cached;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+
   try {
     const res = await fetch(targetUrl, {
+      signal: controller.signal,
       redirect: 'follow',
       headers: {
         'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
@@ -31,7 +40,6 @@ export async function onRequestGet(context) {
     const finalUrl = res.url;
     let html = await res.text();
 
-    // Zavaró blokkok eltávolítása
     html = html
       .replace(/<script[\s\S]*?<\/script>/gi, '')
       .replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -40,7 +48,6 @@ export async function onRequestGet(context) {
       .replace(/<footer[\s\S]*?<\/footer>/gi, '')
       .replace(/<aside[\s\S]*?<\/aside>/gi, '');
 
-    // Ha van <article> tag, arra szűkítünk
     const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
     const scope = articleMatch ? articleMatch[1] : html;
 
@@ -50,21 +57,27 @@ export async function onRequestGet(context) {
 
     while ((m = pRegex.exec(scope)) !== null) {
       const text = cleanText(m[1]);
-      // Rövid navigációs vagy cookie szövegek kiszűrése
       if (text.length >= 45 && !/cookie|süti|adatvédelmi|feliratkozás|hírlevél/i.test(text)) {
         paragraphs.push(text);
       }
     }
 
-    return new Response(JSON.stringify({ finalUrl, paragraphs }), {
+    const response = new Response(JSON.stringify({ finalUrl, paragraphs }), {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=1800'
+        'Cache-Control': 'public, max-age=1800, s-maxage=1800'
       }
     });
-  } catch (err) {
+
+    if (paragraphs.length > 0) {
+      context.waitUntil(cache.put(cacheKey, response.clone()));
+    }
+    return response;
+  } catch {
     return new Response(JSON.stringify({ finalUrl: targetUrl, paragraphs: [] }), {
       headers: { 'Content-Type': 'application/json; charset=utf-8' }
     });
+  } finally {
+    clearTimeout(timer);
   }
 }

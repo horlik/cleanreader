@@ -8,6 +8,7 @@ const FEEDS = {
     'https://hvg.hu/rss'
   ],
   tech: [
+    'https://www.playdome.hu/rss/playdome.xml',
     'https://telex.hu/rss/archivum?filters=%7B%22superTagSlugs%22%3A%5B%22techtud%22%5D%2C%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
     'https://news.google.com/rss/search?q=mesterséges+intelligencia+OR+technológia&hl=hu&gl=HU&ceid=HU:hu',
     'https://hwsw.hu/xml/latest_news_rss.xml',
@@ -30,7 +31,6 @@ const FEEDS = {
     'https://news.google.com/rss/search?q=kultúra+OR+színház+OR+film+OR+irodalom+OR+kiállítás&hl=hu&gl=HU&ceid=HU:hu',
     'https://telex.hu/rss/archivum?filters=%7B%22superTagSlugs%22%3A%5B%22eletmod%22%5D%2C%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
     'https://hvg.hu/rss/kultura'
-    
   ]
 };
 
@@ -78,7 +78,6 @@ function parseRss(xml) {
     const description = decodeEntities(extractTag(block, 'description'));
     const image = extractImage(block);
 
-    // Google News címek végéről levágjuk a " - Forrásnév" részt, ha külön is megvan
     if (!source && rawTitle.includes(' - ')) {
       const parts = rawTitle.split(' - ');
       source = parts.pop();
@@ -88,9 +87,14 @@ function parseRss(xml) {
     }
 
     if (rawTitle && link) {
+      let fallbackSource = 'Hírek';
+      try {
+        fallbackSource = new URL(link).hostname.replace(/^www\./, '');
+      } catch {}
+
       items.push({
         title: rawTitle,
-        source: source || new URL(link).hostname.replace(/^www\./, ''),
+        source: source || fallbackSource,
         link,
         pubDate,
         excerpt: description.slice(0, 240),
@@ -101,20 +105,42 @@ function parseRss(xml) {
   return items;
 }
 
+async function fetchWithTimeout(feedUrl, timeoutMs = 2800) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(feedUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.1)' }
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseRss(xml);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function onRequestGet(context) {
   const url = new URL(context.request.url);
   const cat = url.searchParams.get('cat') || 'top';
-  const urls = FEEDS[cat] || FEEDS.top;
+  const forceRefresh = url.searchParams.get('fresh') === '1';
 
+  const cache = caches.default;
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}`, { method: 'GET' });
+
+  if (!forceRefresh) {
+    const cachedResponse = await cache.match(cacheKey);
+    if (cachedResponse) {
+      return cachedResponse;
+    }
+  }
+
+  const urls = FEEDS[cat] || FEEDS.top;
   const results = await Promise.allSettled(
-    urls.map(async (feedUrl) => {
-      const res = await fetch(feedUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PersonalMagazineReader/1.0)' }
-      });
-      if (!res.ok) return [];
-      const xml = await res.text();
-      return parseRss(xml);
-    })
+    urls.map((feedUrl) => fetchWithTimeout(feedUrl, 2800))
   );
 
   const seen = new Set();
@@ -132,10 +158,13 @@ export async function onRequestGet(context) {
 
   merged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
 
-  return new Response(JSON.stringify({ items: merged.slice(0, 40) }), {
+  const response = new Response(JSON.stringify({ items: merged.slice(0, 40) }), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=600'
+      'Cache-Control': 'public, max-age=300, s-maxage=300'
     }
   });
+
+  context.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
 }

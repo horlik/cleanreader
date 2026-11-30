@@ -55,7 +55,6 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Felső navigáció */
     header {
       flex: 0 0 auto;
       z-index: 20;
@@ -118,7 +117,10 @@
       transform: scale(0.96);
     }
 
-    /* Szűkített, egy sorba kiférő hírtípus-menü */
+    .refresh-btn.loading {
+      opacity: 0.6;
+    }
+
     .tabs {
       display: flex;
       gap: 5px;
@@ -152,7 +154,6 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
     }
 
-    /* Lapozgatható kártyafolyam */
     main {
       flex: 1 1 auto;
       min-height: 0;
@@ -311,7 +312,6 @@
       letter-spacing: 0.01em;
     }
 
-    /* Állapotnézet */
     .status-box {
       height: 100%;
       display: flex;
@@ -325,7 +325,6 @@
       font-size: 14.5px;
     }
 
-    /* Beépített reklámmentes Olvasó nézet (jobbra húzással bezárható) */
     .reader-overlay {
       position: fixed;
       inset: 0;
@@ -451,9 +450,32 @@
     const closeReader = document.getElementById('closeReader');
     const openSafari = document.getElementById('openSafari');
 
+    const STORAGE_PREFIX = 'cleanreader_cache_v1_';
+    const CACHE_TTL_MS = 5 * 60 * 1000;
+
     let currentCategory = 'top';
     let articlesCache = {};
+    let readerCache = {};
     let lastOpenedIndex = null;
+
+    function getStoredFeed(category) {
+      try {
+        const raw = localStorage.getItem(STORAGE_PREFIX + category);
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+
+    function setStoredFeed(category, items) {
+      try {
+        localStorage.setItem(STORAGE_PREFIX + category, JSON.stringify({
+          ts: Date.now(),
+          items
+        }));
+      } catch {}
+    }
 
     function formatTimeAgo(dateStr) {
       if (!dateStr) return '';
@@ -465,23 +487,62 @@
       return `${Math.floor(diffHours / 24)} napja`;
     }
 
+    async function fetchCategoryData(category, force = false) {
+      const url = `/api/feed?cat=${encodeURIComponent(category)}${force ? '&fresh=1' : ''}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const items = data.items || [];
+      articlesCache[category] = items;
+      setStoredFeed(category, items);
+      return items;
+    }
+
     async function loadFeed(category, force = false) {
       currentCategory = category;
+
       if (!force && articlesCache[category]) {
         renderCards(articlesCache[category]);
         return;
       }
 
-      feedContainer.innerHTML = `<div class="status-box">CleanReader friss lapszám összeállítása...</div>`;
+      const stored = !force ? getStoredFeed(category) : null;
+      if (stored && stored.items && stored.items.length) {
+        articlesCache[category] = stored.items;
+        renderCards(stored.items);
 
-      try {
-        const res = await fetch(`/api/feed?cat=${encodeURIComponent(category)}`);
-        const data = await res.json();
-        articlesCache[category] = data.items || [];
-        renderCards(articlesCache[category]);
-      } catch (err) {
-        feedContainer.innerHTML = `<div class="status-box">Nem sikerült betölteni a híreket. Koppints a Frissítés gombra!</div>`;
+        if (Date.now() - stored.ts < CACHE_TTL_MS) {
+          return;
+        }
+      } else {
+        feedContainer.innerHTML = `<div class="status-box">CleanReader friss lapszám összeállítása...</div>`;
       }
+
+      refreshBtn.classList.add('loading');
+      try {
+        const hadExisting = Boolean(stored && stored.items && stored.items.length);
+        const items = await fetchCategoryData(category, force);
+        if (currentCategory === category && (!hadExisting || force)) {
+          renderCards(items);
+        }
+      } catch {
+        if (!articlesCache[category] || !articlesCache[category].length) {
+          feedContainer.innerHTML = `<div class="status-box">Nem sikerült betölteni a híreket. Koppints a Frissítés gombra!</div>`;
+        }
+      } finally {
+        refreshBtn.classList.remove('loading');
+      }
+    }
+
+    function prefetchOtherCategories() {
+      const cats = ['tech', 'economy', 'culture'];
+      cats.forEach((cat, i) => {
+        setTimeout(() => {
+          const stored = getStoredFeed(cat);
+          if (!articlesCache[cat] && (!stored || Date.now() - stored.ts >= CACHE_TTL_MS)) {
+            fetchCategoryData(cat, false).catch(() => {});
+          }
+        }, (i + 1) * 900);
+      });
     }
 
     function renderCards(items) {
@@ -549,6 +610,17 @@
       }
     }
 
+    function renderReaderBody(item, data) {
+      if (data.finalUrl) openSafari.href = data.finalUrl;
+      const paragraphs = (data.paragraphs && data.paragraphs.length)
+        ? data.paragraphs.map(p => `<p>${p}</p>`).join('')
+        : `<p>${item.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
+           <p><a href="${data.finalUrl || item.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább a cikkhez Safariban →</a></p>`;
+
+      const container = readerBody.querySelector('.reader-content');
+      if (container) container.innerHTML = paragraphs;
+    }
+
     async function openArticle(item, idx = null) {
       lastOpenedIndex = idx;
       openSafari.href = item.link;
@@ -565,18 +637,16 @@
         <div class="reader-content"><p>Reklámmentes olvasónézet betöltése...</p></div>
       `;
 
+      if (readerCache[item.link]) {
+        renderReaderBody(item, readerCache[item.link]);
+        return;
+      }
+
       try {
         const res = await fetch(`/api/reader?url=${encodeURIComponent(item.link)}`);
         const data = await res.json();
-
-        if (data.finalUrl) openSafari.href = data.finalUrl;
-
-        const paragraphs = (data.paragraphs && data.paragraphs.length)
-          ? data.paragraphs.map(p => `<p>${p}</p>`).join('')
-          : `<p>${item.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
-             <p><a href="${data.finalUrl || item.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább a cikkhez Safariban →</a></p>`;
-
-        readerBody.querySelector('.reader-content').innerHTML = paragraphs;
+        readerCache[item.link] = data;
+        renderReaderBody(item, data);
       } catch {
         readerBody.querySelector('.reader-content').innerHTML = `
           <p>${item.excerpt || ''}</p>
@@ -585,7 +655,6 @@
       }
     }
 
-    /* Jobbra húzás (swipe right) az olvasónézet bezárásához */
     let swipeStartX = 0;
     let swipeStartY = 0;
     let isHorizontalSwipe = false;
@@ -650,7 +719,7 @@
 
     refreshBtn.addEventListener('click', () => loadFeed(currentCategory, true));
 
-    loadFeed('top');
+    loadFeed('top').then(() => prefetchOtherCategories());
   </script>
 </body>
 </html>
