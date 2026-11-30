@@ -1,14 +1,22 @@
 function cleanText(html) {
   return html
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function isNoiseParagraph(text) {
+  return /cookie|süti|adatvédelmi|feliratkozás|hírlevél|sajnáljuk,\s*de\s*bannoltuk|bannoltuk\s+a\s+profilodat|nem\s+erősítetted\s+meg\s+az\s+e-?mail|gyűjts\s+össze\s+\d+\s+pontot|pontot\s+a\s+funkció\s+használatához|megerősítő\s+e-?mail\s+újraküldése/i.test(
+    text
+  );
 }
 
 export async function onRequestGet(context) {
@@ -16,11 +24,17 @@ export async function onRequestGet(context) {
   const targetUrl = reqUrl.searchParams.get('url');
 
   if (!targetUrl) {
-    return new Response(JSON.stringify({ error: 'Hiányzó URL' }), { status: 400 });
+    return new Response(JSON.stringify({ error: 'Hiányzó URL' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' }
+    });
   }
 
   const cache = caches.default;
-  const cacheKey = new Request(`${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}`, { method: 'GET' });
+  const cacheKey = new Request(
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&v=clean1`,
+    { method: 'GET' }
+  );
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
 
@@ -32,7 +46,8 @@ export async function onRequestGet(context) {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        'User-Agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
         'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8'
       }
     });
@@ -57,7 +72,7 @@ export async function onRequestGet(context) {
 
     while ((m = pRegex.exec(scope)) !== null) {
       const text = cleanText(m[1]);
-      if (text.length >= 45 && !/cookie|süti|adatvédelmi|feliratkozás|hírlevél/i.test(text)) {
+      if (text.length >= 45 && !isNoiseParagraph(text)) {
         paragraphs.push(text);
       }
     }
