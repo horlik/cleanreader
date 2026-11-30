@@ -154,4 +154,330 @@
       height: 44%;
       min-height: 180px;
       background: linear-gradient(135deg, #27272a, #3f3f46);
-      position: relative
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .card-badge {
+      position: absolute;
+      bottom: 12px;
+      left: 14px;
+      background: rgba(15, 15, 17, 0.78);
+      color: #fff;
+      backdrop-filter: blur(8px);
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .card-body {
+      padding: 18px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .card-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(20px, 5.2vw, 25px);
+      line-height: 1.24;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-excerpt {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.5;
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .read-cta {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Töltőképernyő */
+    .status-box {
+      height: 70vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      color: var(--muted);
+      gap: 10px;
+    }
+
+    /* Beépített reklámmentes Olvasó nézet */
+    .reader-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: var(--bg);
+      transform: translateY(100%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .reader-overlay.open {
+      transform: translateY(0);
+    }
+
+    .reader-header {
+      padding-top: var(--safe-top);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-left: 16px;
+      padding-right: 16px;
+      padding-bottom: 10px;
+    }
+
+    .reader-btn {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .reader-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 20px calc(var(--safe-bottom) + 40px);
+      max-width: 680px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .reader-meta {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 8px;
+      letter-spacing: 0.04em;
+    }
+
+    .reader-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 26px;
+      line-height: 1.25;
+      margin-bottom: 16px;
+    }
+
+    .reader-hero {
+      width: 100%;
+      max-height: 280px;
+      object-fit: cover;
+      border-radius: 14px;
+      margin-bottom: 20px;
+    }
+
+    .reader-content p {
+      font-size: 17px;
+      line-height: 1.68;
+      margin-bottom: 16px;
+      color: var(--text);
+    }
+
+    .reader-content h2, .reader-content h3 {
+      font-family: Georgia, "Times New Roman", serif;
+      margin: 24px 0 10px;
+      line-height: 1.3;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="top-bar">
+      <div class="brand">Saját<span>.</span>Magazin</div>
+      <button class="refresh-btn" id="refreshBtn">Frissítés</button>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-cat="top">Vezető hírek</button>
+      <button class="tab" data-cat="tech">Tech & AI</button>
+      <button class="tab" data-cat="economy">Gazdaság</button>
+      <button class="tab" data-cat="hungary">Magyar hírek</button>
+      <button class="tab" data-cat="local">Pest vármegye</button>
+    </nav>
+  </header>
+
+  <main id="feedContainer"></main>
+
+  <section class="reader-overlay" id="readerOverlay" aria-hidden="true">
+    <div class="reader-header">
+      <button class="reader-btn" id="closeReader">← Vissza</button>
+      <a class="reader-btn" id="openSafari" href="#" target="_blank" rel="noopener noreferrer">Megnyitás Safariban ↗</a>
+    </div>
+    <article class="reader-scroll" id="readerBody"></article>
+  </section>
+
+  <script>
+    const feedContainer = document.getElementById('feedContainer');
+    const tabs = document.getElementById('tabs');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const readerOverlay = document.getElementById('readerOverlay');
+    const readerBody = document.getElementById('readerBody');
+    const closeReader = document.getElementById('closeReader');
+    const openSafari = document.getElementById('openSafari');
+
+    let currentCategory = 'top';
+    let articlesCache = {};
+
+    function formatTimeAgo(dateStr) {
+      if (!dateStr) return '';
+      const diffMins = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000);
+      if (isNaN(diffMins) || diffMins < 1) return 'Most';
+      if (diffMins < 60) return `${diffMins} perce`;
+      const diffHours = Math.floor(diffMins / 60);
+      if (diffHours < 24) return `${diffHours} órája`;
+      return `${Math.floor(diffHours / 24)} napja`;
+    }
+
+    async function loadFeed(category, force = false) {
+      currentCategory = category;
+      if (!force && articlesCache[category]) {
+        renderCards(articlesCache[category]);
+        return;
+      }
+
+      feedContainer.innerHTML = `<div class="status-box">Lapok összegyűjtése...</div>`;
+
+      try {
+        const res = await fetch(`/api/feed?cat=${encodeURIComponent(category)}`);
+        const data = await res.json();
+        articlesCache[category] = data.items || [];
+        renderCards(articlesCache[category]);
+      } catch (err) {
+        feedContainer.innerHTML = `<div class="status-box">Nem sikerült betölteni a híreket. Próbáld újra!</div>`;
+      }
+    }
+
+    function renderCards(items) {
+      if (!items.length) {
+        feedContainer.innerHTML = `<div class="status-box">Nincs megjeleníthető cikk ebben a rovatban.</div>`;
+        return;
+      }
+
+      feedContainer.scrollTop = 0;
+      feedContainer.innerHTML = items.map((item, idx) => `
+        <div class="card-wrapper">
+          <article class="card" data-idx="${idx}">
+            <div class="card-cover">
+              ${item.image ? `<img src="${item.image}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+              <span class="card-badge">${item.source || 'Hírek'}</span>
+            </div>
+            <div class="card-body">
+              <div>
+                <h2 class="card-title">${item.title}</h2>
+                <p class="card-excerpt">${item.excerpt || ''}</p>
+              </div>
+              <div class="card-footer">
+                <span>${formatTimeAgo(item.pubDate)}</span>
+                <span class="read-cta">Olvasás →</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.card').forEach(card => {
+        card.addEventListener('click', () => {
+          const item = items[Number(card.dataset.idx)];
+          openArticle(item);
+        });
+      });
+    }
+
+    async function openArticle(item) {
+      openSafari.href = item.link;
+      readerOverlay.classList.add('open');
+      readerOverlay.setAttribute('aria-hidden', 'false');
+
+      readerBody.innerHTML = `
+        <div class="reader-meta">${item.source || 'Forrás'} • ${formatTimeAgo(item.pubDate)}</div>
+        <h1 class="reader-title">${item.title}</h1>
+        ${item.image ? `<img class="reader-hero" src="${item.image}" alt="" onerror="this.remove()">` : ''}
+        <div class="reader-content"><p>Reklámmentes nézet betöltése...</p></div>
+      `;
+
+      try {
+        const res = await fetch(`/api/reader?url=${encodeURIComponent(item.link)}`);
+        const data = await res.json();
+
+        if (data.finalUrl) openSafari.href = data.finalUrl;
+
+        const paragraphs = (data.paragraphs && data.paragraphs.length)
+          ? data.paragraphs.map(p => `<p>${p}</p>`).join('')
+          : `<p>${item.excerpt || 'A teljes szöveg nem nyerhető ki automatikusan ebből a forrásból.'}</p>
+             <p><a href="${data.finalUrl || item.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Tovább a cikkhez Safariban →</a></p>`;
+
+        readerBody.querySelector('.reader-content').innerHTML = paragraphs;
+      } catch {
+        readerBody.querySelector('.reader-content').innerHTML = `
+          <p>${item.excerpt || ''}</p>
+          <p><a href="${item.link}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">Megnyitás Safariban →</a></p>
+        `;
+      }
+    }
+
+    closeReader.addEventListener('click', () => {
+      readerOverlay.classList.remove('open');
+      readerOverlay.setAttribute('aria-hidden', 'true');
+    });
+
+    tabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+      loadFeed(btn.dataset.cat);
+    });
+
+    refreshBtn.addEventListener('click', () => loadFeed(currentCategory, true));
+
+    loadFeed('top');
+  </script>
+</body>
+</html>
+```[cite: 3]
