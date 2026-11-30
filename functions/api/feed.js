@@ -26,7 +26,7 @@ const FEEDS = {
   ],
   culture: [
     'https://hetediksor.hu/feed/',
-    'https://www.sorozatjunkie.hu/feed/',
+    'https://www.mafab.hu/rss',
     'https://news.google.com/rss/search?q=site:hetediksor.hu&hl=hu&gl=HU&ceid=HU:hu',
     'https://news.google.com/rss/search?q=kultúra+OR+színház+OR+film+OR+irodalom+OR+kiállítás&hl=hu&gl=HU&ceid=HU:hu',
     'https://telex.hu/rss/archivum?filters=%7B%22superTagSlugs%22%3A%5B%22eletmod%22%5D%2C%22parentId%22%3A%5B%22null%22%5D%7D&perPage=10',
