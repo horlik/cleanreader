@@ -603,6 +603,65 @@
       display: block;
     }
 
+    .reader-video {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      margin: 6px 0 22px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000;
+    }
+
+    .reader-video img,
+    .reader-video iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: cover;
+    }
+
+    .reader-video .video-label {
+      position: absolute;
+      left: 14px;
+      bottom: 12px;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .reader-video .video-play {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 68px;
+      height: 68px;
+      margin: -34px 0 0 -34px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.62);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .reader-video .video-play::after {
+      content: "";
+      position: absolute;
+      left: 27px;
+      top: 21px;
+      border-style: solid;
+      border-width: 13px 0 13px 22px;
+      border-color: transparent transparent transparent #fff;
+    }
+
+    .reader-video.playing .video-play,
+    .reader-video.playing img,
+    .reader-video.playing .video-label {
+      display: none;
+    }
+
     .reader-fig {
       margin: 6px 0 22px;
     }

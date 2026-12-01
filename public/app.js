@@ -223,6 +223,7 @@
     }
 
     function hideReader({ returnToCard = true } = {}) {
+      stopVideos();
       readerOverlay.classList.remove('dragging');
       readerOverlay.style.transform = '';
       readerOverlay.classList.remove('open');
@@ -235,6 +236,42 @@
       }
     }
 
+    // ---- Beágyazott videó: csak koppintásra töltődik be a lejátszó ----
+    function startVideo(box) {
+      if (box.classList.contains('playing')) return;
+      const p = box.dataset.p;
+      const id = box.dataset.id || '';
+      let src = '';
+      if (p === 'youtube' && /^[\w-]{6,20}$/.test(id)) {
+        src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0`;
+      } else if (p === 'vimeo' && /^\d{5,12}$/.test(id)) {
+        src = `https://player.vimeo.com/video/${id}?autoplay=1&playsinline=1`;
+      }
+      if (!src) return;
+
+      const frame = document.createElement('iframe');
+      // A YouTube hivatkozó nélkül hibát ad, ezért itt (csak ennél az elemnél) engedjük az origin küldését.
+      frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+      frame.setAttribute('allowfullscreen', '');
+      frame.setAttribute('title', 'Beágyazott videó');
+      frame.setAttribute('src', src);
+      box.classList.add('playing');
+      box.appendChild(frame);
+    }
+
+    function stopVideos() {
+      readerBody.querySelectorAll('.reader-video.playing').forEach((box) => {
+        box.querySelectorAll('iframe').forEach((f) => f.remove());
+        box.classList.remove('playing');
+      });
+    }
+
+    readerBody.addEventListener('click', (e) => {
+      const box = e.target.closest ? e.target.closest('.reader-video') : null;
+      if (box) startVideo(box);
+    });
+
     function renderBlocks(blocks) {
       return blocks.map((b) => {
         switch (b.t) {
@@ -246,6 +283,21 @@
             return `<blockquote class="reader-quote">${esc(b.text)}</blockquote>`;
           case 'li':
             return `<p class="reader-li">• ${esc(b.text)}</p>`;
+          case 'video': {
+            if (b.p === 'youtube' && /^[\w-]{6,20}$/.test(b.id || '')) {
+              return `<div class="reader-video" data-p="youtube" data-id="${esc(b.id)}">
+                <img src="https://i.ytimg.com/vi/${esc(b.id)}/hqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">
+                <button type="button" class="video-play" aria-label="Videó lejátszása"></button>
+              </div>`;
+            }
+            if (b.p === 'vimeo' && /^\d{5,12}$/.test(b.id || '')) {
+              return `<div class="reader-video no-poster" data-p="vimeo" data-id="${esc(b.id)}">
+                <span class="video-label">Vimeo videó</span>
+                <button type="button" class="video-play" aria-label="Videó lejátszása"></button>
+              </div>`;
+            }
+            return '';
+          }
           case 'img': {
             const src = safeUrl(b.src);
             if (!src) return '';

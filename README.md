@@ -30,6 +30,12 @@ cikket lekérne. Zárd le Cloudflare Access-szel (ingyenes legfeljebb 50 felhasz
   képarányú kép, „Hirdetés"/„Kapcsolódó" környezetű kép, és minden, ami egy „Ez is érdekelhet" jellegű cím után jön.
 - Ha az RSS-ben nem volt kép, az oldal `og:image`-e lesz a főkép.
 
+## Beágyazott videók
+A cikkben talált YouTube- és Vimeo-beágyazások előnézeti képként jelennek meg lejátszás-gombbal; a lejátszó
+(YouTube esetén a `youtube-nocookie.com`) csak koppintásra töltődik be, és az olvasó bezárásakor leáll.
+Más videószolgáltatók és a sima `<video>` fájlok nem támogatottak. A `_headers`-ben a `frame-src` csak erre a
+két szolgáltatóra van engedélyezve.
+
 ## Hibakeresés: mit lát a reader egy cikkből?
 Ha egy oldalon szemét kerül a cikk szövegébe, nyisd meg Safariban ezt (a cikk címét URL-kódolva):
 

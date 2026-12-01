@@ -143,7 +143,7 @@ const NOISE_CLASS_PARTS = new Set([
   'kapcsolodo', 'tovabbi', 'hirdetes', 'hirdetesek', 'reklam', 'advert', 'advertisement',
   'advertising', 'ad', 'ads', 'adslot', 'adunit', 'promo', 'promoted', 'promotion', 'sponsor',
   'sponsored', 'newsletter', 'hirlevel', 'comment', 'comments',
-  'hozzaszolas', 'hozzaszolasok', 'breadcrumb', 'breadcrumbs', 'cookie', 'cookies', 'consent',
+  'hozzaszolas', 'hozzaszolasok', 'respond', 'komment', 'kommentek', 'breadcrumb', 'breadcrumbs', 'cookie', 'cookies', 'consent',
   'popup', 'modal', 'banner', 'taboola', 'outbrain', 'trending', 'sidebar',
   'subscribe', 'feliratkozas'
 ]);
@@ -242,7 +242,7 @@ function isNoiseText(text) {
 }
 
 const STOP_MARKER =
-  /^(kedves olvasónk|kapcsol[óo]d[óo]|ez is (érdekelheti|érdekelhet)|további (cikkek|hírek|olvasnivaló)|olvasd (el )?(még|tovább|is)|ajánl(ó|juk)|hírlevél|hozzászólás|címkék|megosztás|legfrissebb|legolvasottabb|népszerű|több (hír|cikk)|támogasd|iratkozz fel)/i;
+  /^(kedves olvasónk|ide írd|írd meg|szólj hozzá|hagyj (üzenetet|kommentet)|írj (hozzászólást|kommentet)|kommentek?\b|hozzászólások?\b|kapcsol[óo]d[óo]|ez is (érdekelheti|érdekelhet)|további (cikkek|hírek|olvasnivaló)|olvasd (el )?(még|tovább|is)|ajánl(ó|juk)|hírlevél|hozzászólás|címkék|megosztás|legfrissebb|legolvasottabb|népszerű|több (hír|cikk)|támogasd|iratkozz fel)/i;
 
 /* ------------------------------------------------------------------ */
 /* Cikktörzs kiválasztása                                             */
@@ -303,6 +303,42 @@ function isListLink(href) {
   if (!href || href === '#' || href[0] === '#') return false;
   if (/^\s*javascript:/i.test(href)) return false;
   return !IMAGE_HREF.test(href);
+}
+
+// YouTube / Vimeo beágyazás felismerése. Csak a (validált) azonosítót tartjuk meg.
+function parseVideoSrc(raw) {
+  if (!raw) return null;
+  let u;
+  try {
+    u = new URL(String(raw).trim(), 'https://example.invalid/');
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const yt = /^[\w-]{6,20}$/;
+
+  if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+    let id = '';
+    const m = u.pathname.match(/^\/(?:embed|v|shorts)\/([\w-]{6,20})/);
+    if (m) id = m[1];
+    else if (u.pathname === '/watch') id = u.searchParams.get('v') || '';
+    return yt.test(id) && id !== 'videoseries' ? { p: 'youtube', id } : null;
+  }
+  if (host === 'youtu.be') {
+    const id = u.pathname.slice(1).split('/')[0];
+    return yt.test(id) ? { p: 'youtube', id } : null;
+  }
+  if (host === 'player.vimeo.com' || host === 'vimeo.com') {
+    const m = u.pathname.match(/\/(?:video\/)?(\d{5,12})(?:\/|$)/);
+    return m ? { p: 'vimeo', id: m[1] } : null;
+  }
+  return null;
+}
+
+function videoPlaceholder(attrStr) {
+  const a = parseAttrs(attrStr);
+  const v = parseVideoSrc(a.src || a['data-src'] || a['data-lazy-src'] || a['data-lazy'] || '');
+  return v ? `<x-video data-p="${v.p}" data-id="${v.id}"></x-video>` : '';
 }
 
 function firstLinkHref(node) {
@@ -405,7 +441,20 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
   const blocks = [];
   const seenText = new Set();
   const seenImgKeys = new Set(skipKeys);
-  const state = { recent: '', stop: false, href: '', textCount: 0 };
+  const state = { recent: '', stop: false, href: '', textCount: 0, videoCount: 0 };
+  const seenVideos = new Set();
+
+  function pushVideo(vnode) {
+    const p = vnode.attrs['data-p'];
+    const id = vnode.attrs['data-id'];
+    if (!p || !id) return;
+    const key = `${p}:${id}`;
+    if (seenVideos.has(key) || state.videoCount >= 3) return;
+    seenVideos.add(key);
+    state.videoCount++;
+    blocks.push({ t: 'video', p, id });
+  }
+
 
   function pushText(t, text, node) {
     if (seenText.has(text)) return;
@@ -470,6 +519,11 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
         state.stop = true;
         return;
       }
+      const tt = t.trim();
+      if (state.textCount >= 1 && tt.length > 0 && tt.length < 80 && STOP_MARKER.test(tt)) {
+        state.stop = true;
+        return;
+      }
       state.recent = (state.recent + ' ' + t).slice(-160);
       return;
     }
@@ -478,7 +532,14 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
     const tag = node.tag;
     const wrapped = isListLink(state.href);
 
+    if (tag === 'x-video') {
+      pushVideo(node);
+      return;
+    }
+
     if (tag === 'p') {
+      const vid = findFirst(node, 'x-video');
+      if (vid) pushVideo(vid);
       const { text, linkRatio } = textInfo(node);
       if (!text) return;
       if (text.length < 80 && STOP_MARKER.test(text)) {
@@ -531,6 +592,11 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
     }
 
     if (tag === 'figure') {
+      const vid = findFirst(node, 'x-video');
+      if (vid && !findFirst(node, 'img')) {
+        pushVideo(vid);
+        return;
+      }
       const imgNode = findFirst(node, 'img');
       const capNode = findFirst(node, 'figcaption');
       const caption = capNode ? textInfo(capNode).text : '';
@@ -661,7 +727,12 @@ export function extractArticle(rawHtml, baseUrl, heroUrl = '', opts = {}) {
   const html = rawHtml
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<head\b[\s\S]*?<\/head\s*>/i, '')
-    .replace(/<(script|style|noscript|template|svg|iframe)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<iframe\b([^>]*)>[\s\S]*?<\/iframe\s*>/gi, (m, attrs) => videoPlaceholder(attrs))
+    .replace(/<lite-youtube\b([^>]*)>/gi, (m, attrs) => {
+      const a = parseAttrs(attrs);
+      return /^[\w-]{6,20}$/.test(a.videoid || '') ? `<x-video data-p="youtube" data-id="${a.videoid}"></x-video>` : '';
+    })
+    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<(nav|footer|aside|form|select|button|dialog)\b[\s\S]*?<\/\1\s*>/gi, '');
 
   const root = parseHtml(html);
@@ -772,7 +843,7 @@ export async function onRequestGet(context) {
 
   const cache = caches.default;
   const cacheKey = new Request(
-    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(target.href)}&hero=${encodeURIComponent(heroUrl)}&v=blocks2`,
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(target.href)}&hero=${encodeURIComponent(heroUrl)}&v=blocks3`,
     { method: 'GET' }
   );
   const cached = debug ? null : await cache.match(cacheKey);
