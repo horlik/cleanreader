@@ -149,7 +149,7 @@ const NOISE_CLASS_PARTS = new Set([
 ]);
 
 const NOISE_CLASS_COMPOUND =
-  /read-?more|also-?read|most-?read|more-?news|top-?news|latest-?news|author-?box|next-?article|prev-?article|more-?stories|related|recommend|sponsor|advert|newsletter|hirdetes|reklam|ajanlo|kapcsolodo/i;
+  /(?:article|news|story|post|teaser|cikk|hir|item)s?-?list(?:a|ing)?s?|listing|cikklista|hirlista|latest-?(?:news|articles)|legfrissebb|read-?more|also-?read|most-?read|more-?news|top-?news|latest-?news|author-?box|next-?article|prev-?article|more-?stories|related|recommend|sponsor|advert|newsletter|hirdetes|reklam|ajanlo|kapcsolodo/i;
 
 function isHiddenAttrs(a) {
   if ('hidden' in a) return true;
@@ -230,7 +230,7 @@ function textInfo(node) {
 }
 
 const NOISE_PARAGRAPH_SPECIFIC =
-  /sajnáljuk,?\s*de\s*bannoltuk|bannoltuk\s+a\s+profil|nem\s+erősítetted\s+meg\s+az\s+e-?mail|gyűjts\s+össze\s+\d+\s+pontot|pontot\s+a\s+funkció\s+használatához|megerősítő\s+e-?mail\s+újraküldése/i;
+  /kedves olvasónk|hírarchívumához tartozik|előfizetéses regisztrációhoz|már előfizetőnk vagy|előfizetői tartalom|sajnáljuk,?\s*de\s*bannoltuk|bannoltuk\s+a\s+profil|nem\s+erősítetted\s+meg\s+az\s+e-?mail|gyűjts\s+össze\s+\d+\s+pontot|pontot\s+a\s+funkció\s+használatához|megerősítő\s+e-?mail\s+újraküldése/i;
 const NOISE_PARAGRAPH_GENERIC = /cookie|süti|adatvédelmi|feliratkozás|hírlevél|iratkozz fel|támogasd/i;
 const CREDIT_LINE = /^(fotó|forrás|kép|címlapkép|illusztráció|via|szerző|írta)\s*[:/]/i;
 
@@ -242,7 +242,7 @@ function isNoiseText(text) {
 }
 
 const STOP_MARKER =
-  /^(kapcsol[óo]d[óo]|ez is (érdekelheti|érdekelhet)|további (cikkek|hírek|olvasnivaló)|olvasd (el )?(még|tovább|is)|ajánl(ó|juk)|hírlevél|hozzászólás|címkék|megosztás|legfrissebb|legolvasottabb|népszerű|több (hír|cikk)|támogasd|iratkozz fel)/i;
+  /^(kedves olvasónk|kapcsol[óo]d[óo]|ez is (érdekelheti|érdekelhet)|további (cikkek|hírek|olvasnivaló)|olvasd (el )?(még|tovább|is)|ajánl(ó|juk)|hírlevél|hozzászólás|címkék|megosztás|legfrissebb|legolvasottabb|népszerű|több (hír|cikk)|támogasd|iratkozz fel)/i;
 
 /* ------------------------------------------------------------------ */
 /* Cikktörzs kiválasztása                                             */
@@ -292,6 +292,33 @@ function pickContainer(body) {
 /* ------------------------------------------------------------------ */
 /* Képek                                                              */
 /* ------------------------------------------------------------------ */
+
+// Lista-elemekre jellemző időbélyeg: "2026. május 12. 14:30" vagy "2026. 05. 12. 14:30".
+const DATE_STAMP = /\d{4}\.\s*(?:[a-zA-ZéáíóöőúüűÉÁÍÓÖŐÚÜŰ]+|\d{1,2}\.)\s*\d{1,2}\.?\s*\d{1,2}:\d{2}/;
+const UPDATED_STAMP = /frissít|módosít|közzé|publikál/i;
+const IMAGE_HREF = /\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i;
+
+// Másik oldalra mutató link (nem horgony, nem kép, nem javascript:).
+function isListLink(href) {
+  if (!href || href === '#' || href[0] === '#') return false;
+  if (/^\s*javascript:/i.test(href)) return false;
+  return !IMAGE_HREF.test(href);
+}
+
+function firstLinkHref(node) {
+  const a = findFirst(node, 'a');
+  return a ? a.attrs.href || '' : '';
+}
+
+function pathOf(node) {
+  const parts = [];
+  for (let n = node; n && n.tag && n.tag !== '#root' && parts.length < 5; n = n.parent) {
+    const cls = (n.attrs.class || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
+    const id = n.attrs.id ? '#' + n.attrs.id : '';
+    parts.unshift(n.tag + id + (cls ? '.' + cls : ''));
+  }
+  return parts.join(' > ');
+}
 
 const JUNK_IMG_URL =
   /icon|logo|avatar|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|sponsor|promo|partner|badge|spacer|1x1|placeholder|blank|default[-_]?img|no[-_]?image|gravatar|facebook|twitter|\.svg(?:[?#]|$)|\/ads?\/|\/app\/uploads\/\d{4}\/\d{2}\/k_/i;
@@ -374,16 +401,19 @@ function intAttr(v) {
 /* Blokkok kinyerése dokumentum-sorrendben                            */
 /* ------------------------------------------------------------------ */
 
-function extractBlocks(container, base, skipKeys) {
+function extractBlocks(container, base, skipKeys, opts = {}) {
   const blocks = [];
   const seenText = new Set();
   const seenImgKeys = new Set(skipKeys);
-  const state = { recent: '', stop: false, href: '' };
+  const state = { recent: '', stop: false, href: '', textCount: 0 };
 
-  function pushText(t, text) {
+  function pushText(t, text, node) {
     if (seenText.has(text)) return;
     seenText.add(text);
-    blocks.push({ t, text });
+    if (t === 'p' || t === 'q' || t === 'li') state.textCount++;
+    const b = { t, text };
+    if (opts.debug && node) b.path = pathOf(node);
+    blocks.push(b);
   }
 
   function considerImage(imgNode, opts = {}) {
@@ -434,12 +464,19 @@ function extractBlocks(container, base, skipKeys) {
     if (state.stop) return;
 
     if (node.text !== undefined) {
-      state.recent = (state.recent + ' ' + node.text.replace(/\s+/g, ' ')).slice(-160);
+      const t = node.text.replace(/\s+/g, ' ');
+      // A cikk szövege után megjelenő újabb dátum+idő általában már egy cikklista eleme.
+      if (state.textCount >= 2 && DATE_STAMP.test(t) && !UPDATED_STAMP.test(state.recent.slice(-40) + ' ' + t)) {
+        state.stop = true;
+        return;
+      }
+      state.recent = (state.recent + ' ' + t).slice(-160);
       return;
     }
     if (node.noise) return;
 
     const tag = node.tag;
+    const wrapped = isListLink(state.href);
 
     if (tag === 'p') {
       const { text, linkRatio } = textInfo(node);
@@ -448,28 +485,38 @@ function extractBlocks(container, base, skipKeys) {
         state.stop = true;
         return;
       }
+      // Linkbe csomagolt bekezdés = lista-elem leadje, nem cikkszöveg.
+      if (wrapped) {
+        state.recent = text.slice(-160);
+        return;
+      }
       if (text.length >= 45 && !isNoiseText(text) && !(linkRatio > 0.6 && text.length < 250)) {
-        pushText('p', text);
+        pushText('p', text, node);
       }
       state.recent = text.slice(-160);
       return;
     }
 
     if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
-      const { text } = textInfo(node);
+      const { text, linkRatio } = textInfo(node);
       if (!text) return;
       if (STOP_MARKER.test(text)) {
         state.stop = true;
         return;
       }
-      if (text.length >= 4 && text.length <= 160 && !isNoiseText(text)) pushText('h', text);
+      // Teljesen linkelt cím = cikklista-elem. Ha már volt cikkszöveg, itt véget ér a cikk.
+      if (wrapped || (linkRatio > 0.8 && isListLink(firstLinkHref(node)))) {
+        if (state.textCount >= 2) state.stop = true;
+        return;
+      }
+      if (text.length >= 4 && text.length <= 160 && !isNoiseText(text)) pushText('h', text, node);
       state.recent = text.slice(-160);
       return;
     }
 
     if (tag === 'blockquote') {
       const { text, linkRatio } = textInfo(node);
-      if (text.length >= 30 && linkRatio < 0.5 && !isNoiseText(text)) pushText('q', text);
+      if (!wrapped && text.length >= 30 && linkRatio < 0.5 && !isNoiseText(text)) pushText('q', text, node);
       state.recent = text.slice(-160);
       return;
     }
@@ -478,7 +525,7 @@ function extractBlocks(container, base, skipKeys) {
       for (const li of node.children) {
         if (li.text !== undefined || li.tag !== 'li' || li.noise) continue;
         const { text, linkRatio } = textInfo(li);
-        if (text.length >= 30 && linkRatio < 0.4 && !isNoiseText(text)) pushText('li', text);
+        if (!wrapped && text.length >= 30 && linkRatio < 0.4 && !isNoiseText(text)) pushText('li', text, li);
       }
       return;
     }
@@ -586,7 +633,7 @@ function extractOgImage(rawHtml, base) {
 /* Fő extrakció                                                       */
 /* ------------------------------------------------------------------ */
 
-function runPass(body, mode, baseUrl, skipKeys, heroKnown) {
+function runPass(body, mode, baseUrl, skipKeys, heroKnown, opts) {
   const flagged = [];
   const total = computeScore(body);
   if (total < 120) return { blocks: [], textBlocks: 0 };
@@ -597,16 +644,16 @@ function runPass(body, mode, baseUrl, skipKeys, heroKnown) {
   }
 
   const container = pickContainer(body);
-  const raw = extractBlocks(container, baseUrl, skipKeys);
+  const raw = extractBlocks(container, baseUrl, skipKeys, opts);
   const blocks = finalizeBlocks(raw, !heroKnown);
 
   for (const n of flagged) n.noise = false;
 
   const textBlocks = blocks.filter((b) => b.t === 'p' || b.t === 'q').length;
-  return { blocks, textBlocks };
+  return { blocks, textBlocks, mode, container: opts.debug ? pathOf(container) : undefined };
 }
 
-export function extractArticle(rawHtml, baseUrl, heroUrl = '') {
+export function extractArticle(rawHtml, baseUrl, heroUrl = '', opts = {}) {
   const ogImage = extractOgImage(rawHtml, baseUrl);
 
   // A nagy, haszontalan részeket natív regexszel dobjuk, mielőtt a parser látná
@@ -629,12 +676,16 @@ export function extractArticle(rawHtml, baseUrl, heroUrl = '') {
 
   let best = { blocks: [], textBlocks: 0 };
   for (const mode of ['strong', 'soft', 'none']) {
-    const r = runPass(body, mode, baseUrl, new Set(skipKeys), heroKnown);
+    const r = runPass(body, mode, baseUrl, new Set(skipKeys), heroKnown, opts);
     if (r.textBlocks > best.textBlocks) best = r;
     if (r.textBlocks >= 2) break;
   }
 
-  return { ogImage, blocks: best.blocks };
+  const out = { ogImage, blocks: best.blocks };
+  if (opts.debug) {
+    out.debug = { mode: best.mode, container: best.container };
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -712,6 +763,7 @@ export async function onRequestGet(context) {
   const reqUrl = new URL(context.request.url);
   const targetRaw = reqUrl.searchParams.get('url');
   const heroUrl = reqUrl.searchParams.get('hero') || '';
+  const debug = reqUrl.searchParams.get('debug') === '1';
 
   if (!targetRaw) return json({ error: 'Hiányzó URL' }, 400);
 
@@ -720,10 +772,10 @@ export async function onRequestGet(context) {
 
   const cache = caches.default;
   const cacheKey = new Request(
-    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(target.href)}&hero=${encodeURIComponent(heroUrl)}&v=blocks1`,
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(target.href)}&hero=${encodeURIComponent(heroUrl)}&v=blocks2`,
     { method: 'GET' }
   );
-  const cached = await cache.match(cacheKey);
+  const cached = debug ? null : await cache.match(cacheKey);
   if (cached) return cached;
 
   const empty = { finalUrl: target.href, ogImage: '', blocks: [] };
@@ -751,7 +803,12 @@ export async function onRequestGet(context) {
     }
 
     const html = await readLimited(res, MAX_HTML_BYTES);
-    const { ogImage, blocks } = extractArticle(html, finalUrl, heroUrl);
+    const result = extractArticle(html, finalUrl, heroUrl, { debug });
+    const { ogImage, blocks } = result;
+
+    if (debug) {
+      return json({ finalUrl, ogImage, debug: result.debug, blocks }, 200, { 'Cache-Control': 'no-store' });
+    }
 
     const response = json({ finalUrl, ogImage, blocks }, 200, {
       'Cache-Control': 'public, max-age=1800, s-maxage=1800'

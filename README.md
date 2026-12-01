@@ -30,7 +30,17 @@ cikket lekérne. Zárd le Cloudflare Access-szel (ingyenes legfeljebb 50 felhasz
   képarányú kép, „Hirdetés"/„Kapcsolódó" környezetű kép, és minden, ami egy „Ez is érdekelhet" jellegű cím után jön.
 - Ha az RSS-ben nem volt kép, az oldal `og:image`-e lesz a főkép.
 
+## Hibakeresés: mit lát a reader egy cikkből?
+Ha egy oldalon szemét kerül a cikk szövegébe, nyisd meg Safariban ezt (a cikk címét URL-kódolva):
+
+    https://A-TE-OLDALAD.pages.dev/api/reader?debug=1&url=https%3A%2F%2Fwww.portfolio.hu%2F...
+
+A válaszban minden blokknál ott a `path` (melyik elemből jött, osztálynevekkel), a `debug.container` pedig
+megmutatja, melyik elemet választotta cikktörzsnek. Ebből egy sorral kizárható a hibás elem.
+
 ## Ismert korlátok
+- Az előfizetéses (pl. Portfolio Signature / archív) cikkeket a forrás maga csonkolja, a reader csak a nyilvánosan
+  látható részt tudja megmutatni.
 - A Google News linkek (`news.google.com/rss/articles/...`) átirányítóra mutatnak, ezeknél gyakran csak a kivonat látszik.
 - A Cloudflare ingyenes csomagjában függvényenként ~10 ms CPU-idő jut; nagyon nagy oldalaknál a reader üres
   eredményt adhat (Workers Paid csomaggal ez megszűnik).
