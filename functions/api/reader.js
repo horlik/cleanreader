@@ -1,231 +1,768 @@
-function cleanText(html) {
-  return html
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/\s+/g, ' ')
-    .trim();
+/* CleanReader – cikk-kinyerő (Cloudflare Pages Function)
+ *
+ * Kimenet: { finalUrl, ogImage, blocks }
+ *   blocks: dokumentum-sorrendű lista
+ *     { t: 'p' | 'h' | 'q' | 'li', text }
+ *     { t: 'img', src, caption }
+ * A szövegek sima szövegek (nem HTML) – a megjelenítésnél escape-elni kell.
+ */
+
+const MAX_HTML_BYTES = 900_000;
+const MAX_BLOCKS = 160;
+const MAX_IMAGES = 6;
+const FETCH_TIMEOUT_MS = 6000;
+
+/* ------------------------------------------------------------------ */
+/* Entitások                                                          */
+/* ------------------------------------------------------------------ */
+
+const NAMED_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  hellip: '…', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
+  bdquo: '„', laquo: '«', raquo: '»', bull: '•', middot: '·', copy: '©', reg: '®', deg: '°',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ouml: 'ö', uuml: 'ü',
+  odblac: 'ő', udblac: 'ű',
+  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ouml: 'Ö', Uuml: 'Ü',
+  Odblac: 'Ő', Udblac: 'Ű'
+};
+
+function decodeEntities(s = '') {
+  if (s.indexOf('&') === -1) return s;
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return ' ';
+      try {
+        return String.fromCodePoint(code);
+      } catch {
+        return ' ';
+      }
+    }
+    const v = NAMED_ENTITIES[e];
+    return v !== undefined ? v : m;
+  });
 }
 
-function isNoiseParagraph(text) {
-  return /cookie|süti|adatvédelmi|feliratkozás|hírlevél|sajnáljuk,\s*de\s*bannoltuk|bannoltuk\s+a\s+profilodat|nem\s+erősítetted\s+meg\s+az\s+e-?mail|gyűjts\s+össze\s+\d+\s+pontot|pontot\s+a\s+funkció\s+használatához|megerősítő\s+e-?mail\s+újraküldése/i.test(
-    text
-  );
+/* ------------------------------------------------------------------ */
+/* Minimális HTML-parser (fa)                                         */
+/* ------------------------------------------------------------------ */
+
+const VOID_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'
+]);
+
+const INLINE_TAGS = new Set([
+  'a', 'span', 'strong', 'b', 'em', 'i', 'u', 'small', 'sup', 'sub', 'mark', 'abbr', 'time',
+  'code', 's', 'cite', 'q', 'font', 'bdi', 'wbr'
+]);
+
+const MAX_DEPTH = 120;
+
+function parseAttrs(s) {
+  const attrs = Object.create(null);
+  const re = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    const k = m[1].toLowerCase();
+    if (!(k in attrs)) attrs[k] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? '');
+  }
+  return attrs;
 }
 
-function resolveUrl(src, baseUrl) {
+function parseHtml(html) {
+  const root = { tag: '#root', attrs: Object.create(null), children: [], parent: null, depth: 0 };
+  let cur = root;
+
+  const tokenRe =
+    /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|([^<]+|<)/g;
+  let m;
+  let guard = 0;
+
+  while ((m = tokenRe.exec(html)) !== null) {
+    if (++guard > 250000) break;
+
+    if (m[4] !== undefined) {
+      cur.children.push({ text: m[4] });
+      continue;
+    }
+    if (m[2] === undefined) continue;
+
+    const tag = m[2].toLowerCase();
+
+    if (m[1] === '/') {
+      let n = cur;
+      while (n && n !== root && n.tag !== tag) n = n.parent;
+      if (n && n !== root) cur = n.parent;
+      continue;
+    }
+
+    if ((tag === 'p' && cur.tag === 'p') || (tag === 'li' && cur.tag === 'li')) {
+      cur = cur.parent;
+    }
+
+    const node = {
+      tag,
+      attrs: parseAttrs(m[3]),
+      children: [],
+      parent: cur,
+      depth: cur.depth + 1
+    };
+    cur.children.push(node);
+
+    const selfClosing = /\/\s*$/.test(m[3]);
+    if (VOID_TAGS.has(tag) || selfClosing) continue;
+    if (node.depth > MAX_DEPTH) continue;
+    cur = node;
+  }
+
+  return root;
+}
+
+function findFirst(node, tag) {
+  if (node.tag === tag) return node;
+  for (const c of node.children || []) {
+    const f = findFirst(c, tag);
+    if (f) return f;
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Zajos elemek jelölése                                              */
+/* ------------------------------------------------------------------ */
+
+const NOISE_TAGS = new Set([
+  'nav', 'footer', 'aside', 'form', 'button', 'select', 'dialog', 'menu',
+  'audio', 'video', 'canvas', 'map', 'object', 'embed'
+]);
+
+const NOISE_ROLES = new Set(['navigation', 'banner', 'complementary', 'contentinfo', 'search', 'dialog']);
+
+const NOISE_CLASS_PARTS = new Set([
+  'related', 'recommended', 'recommendation', 'recommendations', 'ajanlo', 'ajanlok', 'ajanlat',
+  'kapcsolodo', 'tovabbi', 'hirdetes', 'hirdetesek', 'reklam', 'advert', 'advertisement',
+  'advertising', 'ad', 'ads', 'adslot', 'adunit', 'promo', 'promoted', 'promotion', 'sponsor',
+  'sponsored', 'newsletter', 'hirlevel', 'comment', 'comments',
+  'hozzaszolas', 'hozzaszolasok', 'breadcrumb', 'breadcrumbs', 'cookie', 'cookies', 'consent',
+  'popup', 'modal', 'banner', 'taboola', 'outbrain', 'trending', 'sidebar',
+  'subscribe', 'feliratkozas'
+]);
+
+const NOISE_CLASS_COMPOUND =
+  /read-?more|also-?read|most-?read|more-?news|top-?news|latest-?news|author-?box|next-?article|prev-?article|more-?stories|related|recommend|sponsor|advert|newsletter|hirdetes|reklam|ajanlo|kapcsolodo/i;
+
+function isHiddenAttrs(a) {
+  if ('hidden' in a) return true;
+  if (a['aria-hidden'] === 'true') return true;
+  if (a.type === 'hidden') return true;
+  if (a.style && /display\s*:\s*none|visibility\s*:\s*hidden/i.test(a.style)) return true;
+  return false;
+}
+
+function hasNoiseClass(a) {
+  const tokens = `${a.class || ''} ${a.id || ''}`.toLowerCase().split(/\s+/).filter(Boolean);
+  for (const t of tokens) {
+    if (NOISE_CLASS_COMPOUND.test(t)) return true;
+    for (const p of t.split(/[-_]+/)) {
+      if (NOISE_CLASS_PARTS.has(p)) return true;
+    }
+  }
+  for (const k in a) {
+    if (/^data-(?:ad|ads|advert|banner|sponsor)/.test(k)) return true;
+  }
+  return false;
+}
+
+function markTagNoise(node) {
+  if (node.text !== undefined) return;
+  const a = node.attrs;
+  if (NOISE_TAGS.has(node.tag) || isHiddenAttrs(a) || (a.role && NOISE_ROLES.has(a.role))) {
+    node.noise = true;
+    return;
+  }
+  for (const c of node.children) markTagNoise(c);
+}
+
+// mode: 'strong' – minden zajos osztályú elem kiesik (a body/html/main kivételével)
+//       'soft'   – csak az esik ki, aminek kevés a szövege az egészhez képest
+function markClassNoise(node, totalScore, mode, flagged) {
+  if (node.text !== undefined || node.noise) return;
+  const protectedTag = node.tag === 'html' || node.tag === 'body' || node.tag === 'main';
+  if (!protectedTag && hasNoiseClass(node.attrs)) {
+    if (mode === 'strong' || (node.s || 0) < totalScore * 0.5) {
+      node.noise = true;
+      flagged.push(node);
+      return;
+    }
+  }
+  for (const c of node.children) markClassNoise(c, totalScore, mode, flagged);
+}
+
+/* ------------------------------------------------------------------ */
+/* Szöveg                                                             */
+/* ------------------------------------------------------------------ */
+
+function collectText(node, acc, inLink) {
+  if (node.text !== undefined) {
+    const t = decodeEntities(node.text);
+    acc.text += t;
+    if (inLink) acc.link += t.length;
+    return;
+  }
+  if (node.noise || node.tag === 'img') return;
+  if (node.tag === 'br') {
+    acc.text += ' ';
+    return;
+  }
+  const isLink = inLink || node.tag === 'a';
+  const block = !INLINE_TAGS.has(node.tag);
+  if (block) acc.text += ' ';
+  for (const c of node.children) collectText(c, acc, isLink);
+  if (block) acc.text += ' ';
+}
+
+function textInfo(node) {
+  const acc = { text: '', link: 0 };
+  collectText(node, acc, false);
+  const text = acc.text.replace(/\s+/g, ' ').trim();
+  const linkRatio = text.length ? Math.min(1, acc.link / text.length) : 0;
+  return { text, linkRatio };
+}
+
+const NOISE_PARAGRAPH_SPECIFIC =
+  /sajnáljuk,?\s*de\s*bannoltuk|bannoltuk\s+a\s+profil|nem\s+erősítetted\s+meg\s+az\s+e-?mail|gyűjts\s+össze\s+\d+\s+pontot|pontot\s+a\s+funkció\s+használatához|megerősítő\s+e-?mail\s+újraküldése/i;
+const NOISE_PARAGRAPH_GENERIC = /cookie|süti|adatvédelmi|feliratkozás|hírlevél|iratkozz fel|támogasd/i;
+const CREDIT_LINE = /^(fotó|forrás|kép|címlapkép|illusztráció|via|szerző|írta)\s*[:/]/i;
+
+function isNoiseText(text) {
+  if (NOISE_PARAGRAPH_SPECIFIC.test(text)) return true;
+  if (text.length < 220 && NOISE_PARAGRAPH_GENERIC.test(text)) return true;
+  if (text.length < 120 && CREDIT_LINE.test(text)) return true;
+  return false;
+}
+
+const STOP_MARKER =
+  /^(kapcsol[óo]d[óo]|ez is (érdekelheti|érdekelhet)|további (cikkek|hírek|olvasnivaló)|olvasd (el )?(még|tovább|is)|ajánl(ó|juk)|hírlevél|hozzászólás|címkék|megosztás|legfrissebb|legolvasottabb|népszerű|több (hír|cikk)|támogasd|iratkozz fel)/i;
+
+/* ------------------------------------------------------------------ */
+/* Cikktörzs kiválasztása                                             */
+/* ------------------------------------------------------------------ */
+
+function computeScore(node) {
+  if (node.text !== undefined) return 0;
+  if (node.noise) {
+    node.s = 0;
+    return 0;
+  }
+  let s = 0;
+  if (node.tag === 'p') {
+    const { text, linkRatio } = textInfo(node);
+    if (text.length >= 45 && linkRatio < 0.6) s = text.length;
+    node.s = s;
+    return s;
+  }
+  for (const c of node.children) s += computeScore(c);
+  node.s = s;
+  return s;
+}
+
+function findBody(root) {
+  return findFirst(root, 'body') || root;
+}
+
+function pickContainer(body) {
+  let best = body;
+  for (let i = 0; i < 80; i++) {
+    if (!best.s) break;
+    let next = null;
+    for (const c of best.children) {
+      if (c.text === undefined && (c.s || 0) >= best.s * 0.75) {
+        next = c;
+        break;
+      }
+    }
+    if (!next) break;
+    best = next;
+  }
+  const par = best.parent;
+  if (par && par.tag === 'article' && (par.s || 0) <= best.s * 1.5) best = par;
+  return best;
+}
+
+/* ------------------------------------------------------------------ */
+/* Képek                                                              */
+/* ------------------------------------------------------------------ */
+
+const JUNK_IMG_URL =
+  /icon|logo|avatar|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|sponsor|promo|partner|badge|spacer|1x1|placeholder|blank|default[-_]?img|no[-_]?image|gravatar|facebook|twitter|\.svg(?:[?#]|$)|\/ads?\/|\/app\/uploads\/\d{4}\/\d{2}\/k_/i;
+
+const JUNK_IMG_CLASS = /logo|avatar|icon|emoji|author|szerzo|sprite|lazy-?placeholder/i;
+
+const JUNK_CONTEXT =
+  /hirdetés|reklám|szponzor|promóció|ajánló|kapcsolódó|ez is érdekelhet|további cikkek|legfrissebb|hírlevél|feliratkoz|cookie|süti|támogat/i;
+
+function resolveUrl(src, base) {
   try {
-    return new URL(src, baseUrl).href;
+    const u = new URL(String(src).trim(), base);
+    return /^https?:$/.test(u.protocol) ? u.href : '';
   } catch {
     return '';
   }
 }
 
-function stripNoisyBlocks(html) {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
-    .replace(/<template[\s\S]*?<\/template>/gi, '')
-    .replace(/<nav[\s\S]*?<\/nav>/gi, '')
-    .replace(/<header[\s\S]*?<\/header>/gi, '')
-    .replace(/<footer[\s\S]*?<\/footer>/gi, '')
-    .replace(/<aside[\s\S]*?<\/aside>/gi, '')
-    .replace(/<form[\s\S]*?<\/form>/gi, '')
-    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
-    // Gyakori kapcsolódó / ajánló blokkok eltávolítása class/id alapján
-    .replace(/<(?:section|div|ul)\b[^>]*(?:class|id)=["'][^"']*(?:related|recommend|ajanlo|kapcsolodo|more-news|tovabbi-cikk|hirdetes|reklam|promo|sponsor|newsletter|hirlevel)[^"']*["'][\s\S]*?<\/(?:section|div|ul)>/gi, '');
+function parseSrcset(s = '') {
+  const out = [];
+  for (const part of s.split(/,\s+/)) {
+    const bits = part.trim().split(/\s+/);
+    if (!bits[0]) continue;
+    let weight = 0;
+    const d = bits[1] || '';
+    if (/^\d+w$/i.test(d)) weight = parseInt(d, 10);
+    else if (/^[\d.]+x$/i.test(d)) weight = Math.round(parseFloat(d) * 1000);
+    out.push({ url: bits[0], weight });
+  }
+  return out;
 }
 
-function isHiddenTag(tag = '', beforeSnippet = '') {
-  if (
-    /\bhidden\b/i.test(tag) ||
-    /\baria-hidden=["']true["']/i.test(tag) ||
-    /style=["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)/i.test(tag)
-  ) {
-    return true;
-  }
-
-  const lastOpenTagMatch = beforeSnippet.match(/<([a-z0-9-]+)\b[^>]*>\s*$/i);
-  if (lastOpenTagMatch) {
-    const parentTag = lastOpenTagMatch[0];
-    if (
-      /\bhidden\b/i.test(parentTag) ||
-      /\baria-hidden=["']true["']/i.test(parentTag) ||
-      /style=["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)/i.test(parentTag)
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+function bestSrcsetEntry(attrs) {
+  const entries = [...parseSrcset(attrs['data-srcset'] || ''), ...parseSrcset(attrs.srcset || '')];
+  if (!entries.length) return null;
+  entries.sort((a, b) => b.weight - a.weight);
+  return entries[0];
 }
 
-function getBaseImageKey(urlStr = '') {
+function pickImageUrl(attrs, pictureSrcset, base) {
+  let maxWidth = 0;
+  const fromSet = bestSrcsetEntry(attrs) || (pictureSrcset ? bestSrcsetEntry({ srcset: pictureSrcset }) : null);
+  if (fromSet) maxWidth = fromSet.weight;
+
+  const candidates = [
+    fromSet && fromSet.url,
+    attrs['data-src'],
+    attrs['data-lazy-src'],
+    attrs['data-original'],
+    attrs['data-lazy'],
+    attrs.src
+  ];
+
+  for (const c of candidates) {
+    if (!c || /^data:/i.test(c)) continue;
+    const abs = resolveUrl(c, base);
+    if (abs) return { url: abs, maxWidth };
+  }
+  return null;
+}
+
+function imageBaseKey(urlStr) {
   try {
     const u = new URL(urlStr);
-    // WordPress / hírportál méret- és crop-utótagok egységesítése (pl. -1024x576, -scaled, -e179...)
-    const cleanPath = u.pathname
+    const p = u.pathname
       .replace(/\/app\/uploads\/(\d{4}\/\d{2}\/)k_/i, '/app/uploads/$1')
-      .replace(/-(?:\d{2,4}x\d{2,4}|scaled|e\d{10,})(?=\.[a-z0-9]+$)/i, '');
-    return `${u.hostname.replace(/^www\./, '')}${cleanPath}`;
+      .replace(/[-_](?:\d{2,4}x\d{2,4}|scaled|e\d{10,})(?=\.[a-z0-9]+$)/i, '');
+    return p.toLowerCase();
   } catch {
-    return urlStr;
+    return String(urlStr);
   }
 }
 
-function extractArticleImages(scopeHtml, baseUrl, heroUrl = '') {
-  const imgRegex = /<img\b[^>]*>/gi;
-  const images = [];
-  const seenExact = new Set();
-  const seenBaseKeys = new Set();
+function intAttr(v) {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? n : 0;
+}
 
-  if (heroUrl) {
-    const resolvedHero = resolveUrl(heroUrl, baseUrl);
-    if (resolvedHero) {
-      seenExact.add(resolvedHero);
-      seenBaseKeys.add(getBaseImageKey(resolvedHero));
-    }
+/* ------------------------------------------------------------------ */
+/* Blokkok kinyerése dokumentum-sorrendben                            */
+/* ------------------------------------------------------------------ */
+
+function extractBlocks(container, base, skipKeys) {
+  const blocks = [];
+  const seenText = new Set();
+  const seenImgKeys = new Set(skipKeys);
+  const state = { recent: '', stop: false, href: '' };
+
+  function pushText(t, text) {
+    if (seenText.has(text)) return;
+    seenText.add(text);
+    blocks.push({ t, text });
   }
 
-  const junkUrlRegex =
-    /icon|logo|avatar|author|szerzo|emoji|sprite|pixel|tracking|doubleclick|googlesyndication|adserver|banner|promo|sponsor|partner|related|ajanlo|kapcsolodo|reklam|hirdetes|svg|1x1|placeholder|blank|default[-_]?img|no[-_]?image|\/app\/uploads\/\d{4}\/\d{2}\/k_/i;
+  function considerImage(imgNode, opts = {}) {
+    const a = imgNode.attrs;
+    const picked = pickImageUrl(a, opts.pictureSrcset, base);
+    if (!picked) return;
+    const url = picked.url;
 
-  const junkContextRegex =
-    /hirdetés|reklám|szponzorált|promóció|ajánló|kapcsolódó|ez is érdekelhet|további cikkek|legfrissebb|kövesd a telexet|hírlevél|cookie|süti/i;
+    if (JUNK_IMG_URL.test(url)) return;
+    if (JUNK_IMG_CLASS.test(`${a.class || ''} ${a.id || ''}`)) return;
 
-  let match;
-  while ((match = imgRegex.exec(scopeHtml)) !== null) {
-    const tag = match[0];
-    const pos = match.index;
-    const rawBefore = scopeHtml.slice(Math.max(0, pos - 260), pos);
+    const key = imageBaseKey(url);
+    if (seenImgKeys.has(key)) return;
 
-    if (isHiddenTag(tag, rawBefore)) continue;
-
-    const rawSrcMatch =
-      tag.match(/\bdata-src=["']([^"']+)["']/i) ||
-      tag.match(/\bdata-lazy-src=["']([^"']+)["']/i) ||
-      tag.match(/\bdata-original=["']([^"']+)["']/i) ||
-      tag.match(/\bsrc=["']([^"']+)["']/i);
-
-    if (!rawSrcMatch) continue;
-    const resolved = resolveUrl(rawSrcMatch[1].trim(), baseUrl);
-    if (!resolved || !/^https?:\/\//i.test(resolved)) continue;
-    if (seenExact.has(resolved)) continue;
-    if (junkUrlRegex.test(resolved)) continue;
-
-    const baseKey = getBaseImageKey(resolved);
-    if (seenBaseKeys.has(baseKey)) continue;
-
-    const widthMatch = tag.match(/\bwidth=["']?(\d+)/i);
-    const heightMatch = tag.match(/\bheight=["']?(\d+)/i);
-    const w = widthMatch ? Number(widthMatch[1]) : 0;
-    const h = heightMatch ? Number(heightMatch[1]) : 0;
-    if ((w > 0 && w < 260) || (h > 0 && h < 150)) continue;
+    const w = intAttr(a.width);
+    const h = intAttr(a.height);
+    if ((w > 0 && w < 260) || (h > 0 && h < 150)) return;
     if (w > 0 && h > 0) {
       const ratio = w / h;
-      if (ratio > 2.8 || ratio < 0.45) continue;
+      if (ratio > 2.8 || ratio < 0.45) return;
     }
+    if (picked.maxWidth > 0 && picked.maxWidth < 300) return;
 
-    const beforeSnippet = cleanText(rawBefore);
-    const afterSnippet = cleanText(scopeHtml.slice(pos + tag.length, pos + tag.length + 220));
-    const altMatch = tag.match(/\balt=["']([^"']*)["']/i);
-    const altText = altMatch ? cleanText(altMatch[1]) : '';
+    const alt = decodeEntities(a.alt || '');
+    const title = decodeEntities(a.title || '');
+    const caption = (opts.caption || '').slice(0, 200);
 
     if (
-      junkContextRegex.test(tag) ||
-      junkContextRegex.test(altText) ||
-      junkContextRegex.test(beforeSnippet.slice(-80)) ||
-      junkContextRegex.test(afterSnippet.slice(0, 120))
+      JUNK_CONTEXT.test(alt) ||
+      JUNK_CONTEXT.test(title) ||
+      JUNK_CONTEXT.test(caption) ||
+      JUNK_CONTEXT.test(state.recent.slice(-60))
     ) {
-      continue;
+      return;
     }
 
-    seenExact.add(resolved);
-    seenBaseKeys.add(baseKey);
-    images.push(resolved);
+    // Link-be csomagolt, nem-figure kép általában ajánló-kártya.
+    if (state.href && !opts.inFigure) {
+      const looksLikeImageLink = /\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i.test(state.href);
+      if (!looksLikeImageLink && state.href !== '#') return;
+    }
 
-    if (images.length >= 3) break;
+    seenImgKeys.add(key);
+    blocks.push({ t: 'img', src: url, caption });
   }
 
-  return images;
+  function walk(node) {
+    if (state.stop) return;
+
+    if (node.text !== undefined) {
+      state.recent = (state.recent + ' ' + node.text.replace(/\s+/g, ' ')).slice(-160);
+      return;
+    }
+    if (node.noise) return;
+
+    const tag = node.tag;
+
+    if (tag === 'p') {
+      const { text, linkRatio } = textInfo(node);
+      if (!text) return;
+      if (text.length < 80 && STOP_MARKER.test(text)) {
+        state.stop = true;
+        return;
+      }
+      if (text.length >= 45 && !isNoiseText(text) && !(linkRatio > 0.6 && text.length < 250)) {
+        pushText('p', text);
+      }
+      state.recent = text.slice(-160);
+      return;
+    }
+
+    if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
+      const { text } = textInfo(node);
+      if (!text) return;
+      if (STOP_MARKER.test(text)) {
+        state.stop = true;
+        return;
+      }
+      if (text.length >= 4 && text.length <= 160 && !isNoiseText(text)) pushText('h', text);
+      state.recent = text.slice(-160);
+      return;
+    }
+
+    if (tag === 'blockquote') {
+      const { text, linkRatio } = textInfo(node);
+      if (text.length >= 30 && linkRatio < 0.5 && !isNoiseText(text)) pushText('q', text);
+      state.recent = text.slice(-160);
+      return;
+    }
+
+    if (tag === 'ul' || tag === 'ol') {
+      for (const li of node.children) {
+        if (li.text !== undefined || li.tag !== 'li' || li.noise) continue;
+        const { text, linkRatio } = textInfo(li);
+        if (text.length >= 30 && linkRatio < 0.4 && !isNoiseText(text)) pushText('li', text);
+      }
+      return;
+    }
+
+    if (tag === 'figure') {
+      const imgNode = findFirst(node, 'img');
+      const capNode = findFirst(node, 'figcaption');
+      const caption = capNode ? textInfo(capNode).text : '';
+      if (imgNode) {
+        const pic = findFirst(node, 'picture');
+        const srcNode = pic ? findFirst(pic, 'source') : null;
+        considerImage(imgNode, {
+          inFigure: true,
+          caption,
+          pictureSrcset: srcNode ? srcNode.attrs.srcset || srcNode.attrs['data-srcset'] : ''
+        });
+      }
+      return;
+    }
+
+    if (tag === 'picture') {
+      const imgNode = findFirst(node, 'img');
+      const srcNode = findFirst(node, 'source');
+      if (imgNode) {
+        considerImage(imgNode, {
+          pictureSrcset: srcNode ? srcNode.attrs.srcset || srcNode.attrs['data-srcset'] : ''
+        });
+      }
+      return;
+    }
+
+    if (tag === 'img') {
+      considerImage(node);
+      return;
+    }
+
+    const prevHref = state.href;
+    if (tag === 'a') state.href = node.attrs.href || '#';
+
+    for (const c of node.children) walk(c);
+
+    state.href = prevHref;
+  }
+
+  walk(container);
+  return blocks;
+}
+
+function finalizeBlocks(blocks, allowLeadingImage) {
+  const isText = (b) => b.t === 'p' || b.t === 'q' || b.t === 'li';
+  let first = -1;
+  let last = -1;
+  blocks.forEach((b, i) => {
+    if (isText(b)) {
+      if (first === -1) first = i;
+      last = i;
+    }
+  });
+  if (first === -1) return [];
+
+  const out = [];
+  let leadingUsed = false;
+  let imgCount = 0;
+
+  blocks.forEach((b, i) => {
+    if (b.t === 'img') {
+      if (i > last) return;
+      if (i < first) {
+        if (!allowLeadingImage || leadingUsed) return;
+        leadingUsed = true;
+      }
+      if (imgCount >= MAX_IMAGES) return;
+      imgCount++;
+    }
+    out.push(b);
+  });
+
+  // Árva (utolsó) címsor törlése.
+  while (out.length && out[out.length - 1].t === 'h') out.pop();
+
+  return out.slice(0, MAX_BLOCKS);
+}
+
+/* ------------------------------------------------------------------ */
+/* Meta                                                               */
+/* ------------------------------------------------------------------ */
+
+function extractOgImage(rawHtml, base) {
+  const head = rawHtml.slice(0, 200000);
+  const metas = head.match(/<meta\b[^>]*>/gi) || [];
+  let fallback = '';
+  for (const tag of metas) {
+    const a = parseAttrs(tag.replace(/^<meta/i, '').replace(/\/?>$/, ''));
+    const key = (a.property || a.name || '').toLowerCase();
+    if (key === 'og:image' || key === 'og:image:url' || key === 'og:image:secure_url') {
+      const u = resolveUrl(a.content || '', base);
+      if (u) return u;
+    }
+    if (key === 'twitter:image' && !fallback) fallback = resolveUrl(a.content || '', base);
+  }
+  return fallback;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fő extrakció                                                       */
+/* ------------------------------------------------------------------ */
+
+function runPass(body, mode, baseUrl, skipKeys, heroKnown) {
+  const flagged = [];
+  const total = computeScore(body);
+  if (total < 120) return { blocks: [], textBlocks: 0 };
+
+  if (mode !== 'none') {
+    markClassNoise(body, total, mode, flagged);
+    computeScore(body);
+  }
+
+  const container = pickContainer(body);
+  const raw = extractBlocks(container, baseUrl, skipKeys);
+  const blocks = finalizeBlocks(raw, !heroKnown);
+
+  for (const n of flagged) n.noise = false;
+
+  const textBlocks = blocks.filter((b) => b.t === 'p' || b.t === 'q').length;
+  return { blocks, textBlocks };
+}
+
+export function extractArticle(rawHtml, baseUrl, heroUrl = '') {
+  const ogImage = extractOgImage(rawHtml, baseUrl);
+
+  // A nagy, haszontalan részeket natív regexszel dobjuk, mielőtt a parser látná
+  // (kevesebb CPU-idő).
+  const html = rawHtml
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<head\b[\s\S]*?<\/head\s*>/i, '')
+    .replace(/<(script|style|noscript|template|svg|iframe)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<(nav|footer|aside|form|select|button|dialog)\b[\s\S]*?<\/\1\s*>/gi, '');
+
+  const root = parseHtml(html);
+  const body = findBody(root);
+  markTagNoise(body);
+
+  const skipKeys = new Set();
+  const resolvedHero = heroUrl ? resolveUrl(heroUrl, baseUrl) : '';
+  if (resolvedHero) skipKeys.add(imageBaseKey(resolvedHero));
+  if (ogImage) skipKeys.add(imageBaseKey(ogImage));
+  const heroKnown = Boolean(resolvedHero || ogImage);
+
+  let best = { blocks: [], textBlocks: 0 };
+  for (const mode of ['strong', 'soft', 'none']) {
+    const r = runPass(body, mode, baseUrl, new Set(skipKeys), heroKnown);
+    if (r.textBlocks > best.textBlocks) best = r;
+    if (r.textBlocks >= 2) break;
+  }
+
+  return { ogImage, blocks: best.blocks };
+}
+
+/* ------------------------------------------------------------------ */
+/* Védelem                                                            */
+/* ------------------------------------------------------------------ */
+
+function parseSafeTarget(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  if (url.username || url.password) return null;
+  if (url.port && url.port !== '80' && url.port !== '443') return null;
+
+  const h = url.hostname.toLowerCase();
+  if (!h.includes('.') || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return null;
+  if (h.includes(':') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return null;
+  return url;
+}
+
+function json(body, status = 200, extra = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...extra }
+  });
+}
+
+async function readLimited(res, limit) {
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (total < limit) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.length;
+  }
+  try {
+    await reader.cancel();
+  } catch {}
+
+  const bytes = new Uint8Array(Math.min(total, limit));
+  let off = 0;
+  for (const c of chunks) {
+    const room = bytes.length - off;
+    if (room <= 0) break;
+    bytes.set(c.length > room ? c.subarray(0, room) : c, off);
+    off += Math.min(c.length, room);
+  }
+
+  let charset = ((res.headers.get('content-type') || '').match(/charset=([\w-]+)/i) || [])[1];
+  if (!charset) {
+    const sniff = new TextDecoder('latin1').decode(bytes.subarray(0, 4096));
+    charset = (sniff.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1];
+  }
+  let decoder;
+  try {
+    decoder = new TextDecoder(charset || 'utf-8');
+  } catch {
+    decoder = new TextDecoder('utf-8');
+  }
+  return decoder.decode(bytes);
 }
 
 export async function onRequestGet(context) {
+  // Csak a saját oldalunk hívhassa böngészőből.
+  const site = context.request.headers.get('Sec-Fetch-Site');
+  if (site && site !== 'same-origin' && site !== 'none') {
+    return json({ error: 'Tiltott' }, 403);
+  }
+
   const reqUrl = new URL(context.request.url);
-  const targetUrl = reqUrl.searchParams.get('url');
+  const targetRaw = reqUrl.searchParams.get('url');
   const heroUrl = reqUrl.searchParams.get('hero') || '';
 
-  if (!targetUrl) {
-    return new Response(JSON.stringify({ error: 'Hiányzó URL' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json; charset=utf-8' }
-    });
-  }
+  if (!targetRaw) return json({ error: 'Hiányzó URL' }, 400);
+
+  const target = parseSafeTarget(targetRaw);
+  if (!target) return json({ error: 'Érvénytelen URL' }, 400);
 
   const cache = caches.default;
   const cacheKey = new Request(
-    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(targetUrl)}&hero=${encodeURIComponent(heroUrl)}&v=img4`,
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(target.href)}&hero=${encodeURIComponent(heroUrl)}&v=blocks1`,
     { method: 'GET' }
   );
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
 
+  const empty = { finalUrl: target.href, ogImage: '', blocks: [] };
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   try {
-    const res = await fetch(targetUrl, {
+    const res = await fetch(target.href, {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
         'User-Agent':
           'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        Accept: 'text/html,application/xhtml+xml',
         'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8'
       }
     });
 
-    const finalUrl = res.url;
-    let html = await res.text();
-    html = stripNoisyBlocks(html);
+    const finalUrl = res.url || target.href;
+    const ct = res.headers.get('content-type') || '';
 
-    const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
-    const scope = articleMatch ? articleMatch[1] : html;
-
-    const images = extractArticleImages(scope, finalUrl, heroUrl);
-
-    const pRegex = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
-    const paragraphs = [];
-    let m;
-
-    while ((m = pRegex.exec(scope)) !== null) {
-      const text = cleanText(m[1]);
-      if (text.length >= 45 && !isNoiseParagraph(text)) {
-        paragraphs.push(text);
-      }
+    if (!res.ok || !/html|xml/i.test(ct) || !res.body) {
+      return json({ ...empty, finalUrl });
     }
 
-    const response = new Response(JSON.stringify({ finalUrl, paragraphs, images }), {
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=1800, s-maxage=1800'
-      }
+    const html = await readLimited(res, MAX_HTML_BYTES);
+    const { ogImage, blocks } = extractArticle(html, finalUrl, heroUrl);
+
+    const response = json({ finalUrl, ogImage, blocks }, 200, {
+      'Cache-Control': 'public, max-age=1800, s-maxage=1800'
     });
 
-    if (paragraphs.length > 0 || images.length > 0) {
+    if (blocks.length > 0) {
       context.waitUntil(cache.put(cacheKey, response.clone()));
     }
     return response;
   } catch {
-    return new Response(JSON.stringify({ finalUrl: targetUrl, paragraphs: [], images: [] }), {
-      headers: { 'Content-Type': 'application/json; charset=utf-8' }
-    });
+    return json(empty);
   } finally {
     clearTimeout(timer);
   }

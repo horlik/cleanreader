@@ -37,18 +37,56 @@ const STOP_WORDS = new Set([
   'videó', 'fotó', 'galéria', 'frissítve', 'élő', 'mutatjuk', 'így', 'itt', 'most'
 ]);
 
-function decodeEntities(str = '') {
-  return str
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+const NAMED_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  hellip: '…', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
+  bdquo: '„', laquo: '«', raquo: '»', bull: '•', middot: '·',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ouml: 'ö', uuml: 'ü',
+  odblac: 'ő', udblac: 'ű',
+  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ouml: 'Ö', Uuml: 'Ü',
+  Odblac: 'Ő', Udblac: 'Ű'
+};
+
+// Egyetlen menetben dekódol (a "&amp;lt;" így "&lt;" marad, nem lesz belőle "<").
+function decodeEntities(s = '') {
+  if (s.indexOf('&') === -1) return s;
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return ' ';
+      try {
+        return String.fromCodePoint(code);
+      } catch {
+        return ' ';
+      }
+    }
+    const v = NAMED_ENTITIES[e];
+    return v !== undefined ? v : m;
+  });
+}
+
+// RSS-mezőből sima szöveg: CDATA vagy escape-elt HTML -> tagek ki -> maradék entitás.
+// A kimenet sima szöveg, a megjelenítésnél a frontend escape-eli.
+function plainText(raw = '') {
+  let s = String(raw || '');
+  if (/<!\[CDATA\[/.test(s)) {
+    s = s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  } else {
+    s = decodeEntities(s);
+  }
+  s = s.replace(/<[^>]*>/g, ' ');
+  s = decodeEntities(s);
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+// Csak http(s) URL mehet tovább (javascript:, data: stb. nem).
+function cleanUrl(u = '') {
+  try {
+    const x = new URL(String(u).trim());
+    return /^https?:$/.test(x.protocol) ? x.href : '';
+  } catch {
+    return '';
+  }
 }
 
 function cleanExcerpt(text = '') {
@@ -98,29 +136,40 @@ function extractTag(block, tag) {
 }
 
 function extractLink(block) {
-  const rawLink = decodeEntities(extractTag(block, 'link'));
-  if (rawLink && /^https?:\/\//i.test(rawLink)) return rawLink;
+  const rawLink = cleanUrl(plainText(extractTag(block, 'link')));
+  if (rawLink) return rawLink;
 
-  const attrLink = block.match(/<link[^>]+href=["']([^"']+)["']/i);
-  if (attrLink && attrLink[1]) return decodeEntities(attrLink[1]);
+  // Atom: több <link> lehet; az "alternate" (vagy rel nélküli) kell.
+  const linkTags = block.match(/<link\b[^>]*>/gi) || [];
+  for (const tag of linkTags) {
+    const href = tag.match(/\bhref=["']([^"']+)["']/i);
+    if (!href) continue;
+    const rel = (tag.match(/\brel=["']([^"']+)["']/i) || [])[1];
+    if (rel && rel.toLowerCase() !== 'alternate') continue;
+    const u = cleanUrl(decodeEntities(href[1]));
+    if (u) return u;
+  }
 
-  const guid = decodeEntities(extractTag(block, 'guid'));
-  if (guid && /^https?:\/\//i.test(guid)) return guid;
-
-  return '';
+  return cleanUrl(plainText(extractTag(block, 'guid')));
 }
 
 function extractImage(block) {
+  // 1) media:content / thumbnail / enclosure – az attribútumot egyenként dekódoljuk.
   const mediaMatches = [...block.matchAll(/<(?:media:content|media:thumbnail|enclosure)[^>]+url=["']([^"']+)["']/gi)];
   for (const m of mediaMatches) {
-    const u = decodeEntities(m[1]);
-    if (!isJunkFeedImage(u)) return u;
+    const u = cleanUrl(decodeEntities(m[1]));
+    if (u && !isJunkFeedImage(u)) return u;
   }
 
-  const imgMatches = [...block.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)];
-  for (const m of imgMatches) {
-    const u = decodeEntities(m[1]);
-    if (!isJunkFeedImage(u)) return u;
+  // 2) <img> a leírás-mezőkben (escape-elt HTML-ben is: &lt;img ...).
+  for (const tag of ['description', 'content:encoded', 'summary', 'content']) {
+    const part = extractTag(block, tag);
+    if (!part) continue;
+    const hay = /&lt;img/i.test(part) ? decodeEntities(part) : part;
+    for (const m of hay.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)) {
+      const u = cleanUrl(decodeEntities(m[1]));
+      if (u && !isJunkFeedImage(u)) return u;
+    }
   }
 
   return '';
@@ -133,16 +182,16 @@ function parseRss(xml) {
 
   while ((match = itemRegex.exec(xml)) !== null) {
     const block = match[1];
-    let rawTitle = decodeEntities(extractTag(block, 'title'));
-    let source = decodeEntities(extractTag(block, 'source'));
+    let rawTitle = plainText(extractTag(block, 'title'));
+    let source = plainText(extractTag(block, 'source'));
     const link = extractLink(block);
-    const pubDate = extractTag(block, 'pubDate') || extractTag(block, 'published') || extractTag(block, 'updated');
+    const pubDate = plainText(extractTag(block, 'pubDate') || extractTag(block, 'published') || extractTag(block, 'updated'));
     const rawDesc =
       extractTag(block, 'description') ||
       extractTag(block, 'content:encoded') ||
       extractTag(block, 'summary') ||
       extractTag(block, 'content');
-    const description = decodeEntities(rawDesc);
+    const description = plainText(rawDesc);
     const image = extractImage(block);
 
     if (!source && rawTitle.includes(' - ')) {
@@ -233,7 +282,6 @@ function clusterStories(items) {
       if (!alreadyHasSource) {
         matchedCluster.articles.push(item);
         if (ts > matchedCluster.latestTs) matchedCluster.latestTs = ts;
-        for (const t of tokens) matchedCluster.tokens.add(t);
       }
     }
   }
@@ -274,7 +322,7 @@ async function fetchWithTimeout(feedUrl, timeoutMs = 4500) {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.6)',
+        'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.7)',
         'Accept': 'application/rss+xml, application/xml, text/xml, */*'
       }
     });
@@ -288,22 +336,35 @@ async function fetchWithTimeout(feedUrl, timeoutMs = 4500) {
   }
 }
 
+const FRESH_MIN_AGE_MS = 30 * 1000;
+
 export async function onRequestGet(context) {
+  // Csak a saját oldalunk hívhassa böngészőből.
+  const site = context.request.headers.get('Sec-Fetch-Site');
+  if (site && site !== 'same-origin' && site !== 'none') {
+    return new Response('Tiltott', { status: 403 });
+  }
+
   const url = new URL(context.request.url);
-  const cat = url.searchParams.get('cat') || 'top';
+  const cat = Object.prototype.hasOwnProperty.call(FEEDS, url.searchParams.get('cat') || '')
+    ? url.searchParams.get('cat')
+    : 'top';
   const forceRefresh = url.searchParams.get('fresh') === '1';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster5`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster6`, { method: 'GET' });
 
-  if (!forceRefresh) {
-    const cachedResponse = await cache.match(cacheKey);
-    if (cachedResponse) {
+  const cachedResponse = await cache.match(cacheKey);
+  if (cachedResponse) {
+    // A "fresh" kérés is csak 30 mp-nél régebbi cache-t kerülhet meg,
+    // így nem lehet vele a külső feedeket pörgetni.
+    const cachedAt = Number(cachedResponse.headers.get('X-Cached-At') || 0);
+    if (!forceRefresh || Date.now() - cachedAt < FRESH_MIN_AGE_MS) {
       return cachedResponse;
     }
   }
 
-  const urls = FEEDS[cat] || FEEDS.top;
+  const urls = FEEDS[cat];
   const results = await Promise.allSettled(
     urls.map((feedUrl) => fetchWithTimeout(feedUrl, 4500))
   );
@@ -330,7 +391,8 @@ export async function onRequestGet(context) {
   const response = new Response(JSON.stringify({ items: finalItems }), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': finalItems.length > 0 ? 'public, max-age=300, s-maxage=300' : 'no-store'
+      'Cache-Control': finalItems.length > 0 ? 'public, max-age=300, s-maxage=300' : 'no-store',
+      'X-Cached-At': String(Date.now())
     }
   });
 

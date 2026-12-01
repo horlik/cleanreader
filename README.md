@@ -1,13 +1,36 @@
 # Saját Magazin (Reklámmentes PWA RSS-olvasó)
 
+Személyes használatra készült, reklámmentes hírolvasó. Cloudflare Pages-en fut.
+
 ## Mappastruktúra
-- `public/index.html` – A lapozgatható magazinos felület és a beépített reklámmentes olvasónézet
+- `public/index.html` – oldalváz és stílusok
+- `public/app.js` – a felület logikája (a CSP miatt külön fájl, nincs inline script)
+- `public/sw.js` – service worker (az alkalmazáshéj hálózat-először, az ikonok cache-first)
+- `public/_headers` – biztonsági fejlécek (CSP, no-referrer, nosniff)
 - `public/manifest.json` – iOS főképernyőre rakható PWA beállítások
-- `functions/api/feed.js` – Cloudflare Pages Function az RSS-források lekéréséhez és összefésüléséhez
-- `functions/api/reader.js` – Cloudflare Pages Function a cikkek tiszta szövegének kinyeréséhez
+- `functions/api/feed.js` – RSS-források lekérése, összefésülése, hasonló hírek csoportosítása
+- `functions/api/reader.js` – cikk tiszta szövegének és releváns képeinek kinyerése
 
 ## Telepítés Cloudflare Pages-re
-1. Töltsd fel a fájlokat egy új GitHub repository-ba.
-2. Lépj be a **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git** menübe.
-3. Válaszd ki a repository-t, a **Build output directory** mezőbe írd be: `public`, majd kattints a **Save and Deploy** gombra.
-4. Nyisd meg a kapott `*.pages.dev` címet iPhone-on a Safariban, és válaszd a **Megosztás → Főképernyőhöz adás** opciót.
+1. Töltsd fel a fájlokat egy GitHub repository-ba.
+2. **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
+3. A **Build output directory** mezőbe: `public`, majd **Save and Deploy**.
+4. Nyisd meg a kapott `*.pages.dev` címet iPhone-on Safariban, majd **Megosztás → Főképernyőhöz adás**.
+
+## Hozzáférés védelme (ajánlott)
+A `*.pages.dev` cím alapból bárki számára elérhető, és a `/api/reader` végpont a te kvótád terhére bármilyen
+cikket lekérne. Zárd le Cloudflare Access-szel (ingyenes legfeljebb 50 felhasználóig):
+**Zero Trust → Access → Applications → Add → Self-hosted**, domain: a Pages-címed, policy: csak a saját e-mail-címed.
+
+## Hogyan választja ki a cikk képeit a reader?
+- A cikktörzset a legtöbb tényleges bekezdést tartalmazó elem alapján találja meg, a menük, láblécek,
+  oldalsávok, „related/ajánló/reklám/hirdetés" osztályú elemek nélkül.
+- Csak a cikk szövege **között** lévő képek kerülnek be (a szöveg előtti és utáni képek nem).
+- Kimarad: a főkép duplikátuma, linkbe csomagolt ajánló-kártya, logó/ikon/banner, kis méretű vagy szélsőséges
+  képarányú kép, „Hirdetés"/„Kapcsolódó" környezetű kép, és minden, ami egy „Ez is érdekelhet" jellegű cím után jön.
+- Ha az RSS-ben nem volt kép, az oldal `og:image`-e lesz a főkép.
+
+## Ismert korlátok
+- A Google News linkek (`news.google.com/rss/articles/...`) átirányítóra mutatnak, ezeknél gyakran csak a kivonat látszik.
+- A Cloudflare ingyenes csomagjában függvényenként ~10 ms CPU-idő jut; nagyon nagy oldalaknál a reader üres
+  eredményt adhat (Workers Paid csomaggal ez megszűnik).
