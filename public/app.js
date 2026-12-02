@@ -329,6 +329,14 @@
 
       const blocks = Array.isArray(data.blocks) ? data.blocks : [];
       const hasText = blocks.some((b) => b.t === 'p' || b.t === 'q' || b.t === 'li');
+      const hasVideo = blocks.some((b) => b.t === 'video');
+
+      // Csak videó van (szöveg nélkül): a kivonat + a videó jelenik meg.
+      if (!hasText && hasVideo) {
+        const lead = article.excerpt ? `<p>${esc(article.excerpt)}</p>` : '';
+        container.innerHTML = lead + renderBlocks(blocks);
+        return;
+      }
 
       if (!hasText) {
         const link = finalUrl || safeUrl(article.link);

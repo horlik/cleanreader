@@ -7,6 +7,9 @@
  * A szövegek sima szövegek (nem HTML) – a megjelenítésnél escape-elni kell.
  */
 
+// Bekezdés-hosszküszöb; rövid, videó-központú posztoknál egy második körben lazítjuk.
+const cfg = { minLen: 45 };
+
 const MAX_HTML_BYTES = 900_000;
 const MAX_BLOCKS = 160;
 const MAX_IMAGES = 6;
@@ -238,11 +241,18 @@ function isNoiseText(text) {
   if (NOISE_PARAGRAPH_SPECIFIC.test(text)) return true;
   if (text.length < 220 && NOISE_PARAGRAPH_GENERIC.test(text)) return true;
   if (text.length < 120 && CREDIT_LINE.test(text)) return true;
+  if (text.length < 140 && /(^|[\s|])(kategória|írta|címkék|cimkék)\s*:/i.test(text)) return true;
   return false;
 }
 
+// Ezek mindig a cikk végét jelzik (ajánlók, hírlevél, ...).
 const STOP_MARKER =
-  /^(kedves olvasónk|ide írd|írd meg|szólj hozzá|hagyj (üzenetet|kommentet)|írj (hozzászólást|kommentet)|kommentek?\b|hozzászólások?\b|kapcsol[óo]d[óo]|ez is (érdekelheti|érdekelhet)|további (cikkek|hírek|olvasnivaló)|olvasd (el )?(még|tovább|is)|ajánl(ó|juk)|hírlevél|hozzászólás|címkék|megosztás|legfrissebb|legolvasottabb|népszerű|több (hír|cikk)|támogasd|iratkozz fel)/i;
+  /^(kedves olvasónk|kapcsol[óo]d[óo]|ez is (érdekelheti|érdekelhet)|további (cikkek|hírek|olvasnivaló)|olvasd (el )?(még|tovább|is)|ajánl(ó|juk)|hírlevél|címkék|megosztás|legfrissebb|legolvasottabb|népszerű|több (hír|cikk)|támogasd|iratkozz fel)/i;
+
+// A hozzászólás-felhívások csak akkor jelentenek véget, ha már volt tartalom (szöveg vagy videó):
+// a poszt fejlécében is lehet "Szólj hozzá | kategória: ..." sor.
+const COMMENT_MARKER =
+  /^(ide írd|írd meg|szólj hozzá|hagyj (üzenetet|kommentet)|írj (hozzászólást|kommentet)|kommentek?\b|hozzászólás(ok)?\b)/i;
 
 /* ------------------------------------------------------------------ */
 /* Cikktörzs kiválasztása                                             */
@@ -257,7 +267,7 @@ function computeScore(node) {
   let s = 0;
   if (node.tag === 'p') {
     const { text, linkRatio } = textInfo(node);
-    if (text.length >= 45 && linkRatio < 0.6) s = text.length;
+    if (text.length >= cfg.minLen && linkRatio < 0.6) s = text.length;
     node.s = s;
     return s;
   }
@@ -268,6 +278,14 @@ function computeScore(node) {
 
 function findBody(root) {
   return findFirst(root, 'body') || root;
+}
+
+function countVideos(node) {
+  if (node.text !== undefined || node.noise) return 0;
+  if (node.tag === 'x-video') return 1;
+  let n = 0;
+  for (const c of node.children) n += countVideos(c);
+  return n;
 }
 
 function pickContainer(body) {
@@ -281,11 +299,20 @@ function pickContainer(body) {
         break;
       }
     }
-    if (!next) break;
+    // Magába a bekezdésbe nem lépünk: a mellette álló videó/kép is a cikkhez tartozik.
+    if (!next || next.tag === 'p' || /^h[1-6]$/.test(next.tag)) break;
     best = next;
   }
   const par = best.parent;
   if (par && par.tag === 'article' && (par.s || 0) <= best.s * 1.5) best = par;
+
+  // Ha a szülőben a szövegen kívül videó is van (külön dobozban), és nincs mellette sok más szöveg, vegyük be.
+  for (let i = 0; i < 2; i++) {
+    const p2 = best.parent;
+    if (!p2 || p2.tag === 'body' || p2.tag === 'html' || p2.tag === '#root') break;
+    if ((p2.s || 0) <= (best.s || 0) * 1.3 && countVideos(p2) > countVideos(best)) best = p2;
+    else break;
+  }
   return best;
 }
 
@@ -335,9 +362,33 @@ function parseVideoSrc(raw) {
   return null;
 }
 
-function videoPlaceholder(attrStr) {
-  const a = parseAttrs(attrStr);
-  const v = parseVideoSrc(a.src || a['data-src'] || a['data-lazy-src'] || a['data-lazy'] || '');
+const YT_ID = /^[\w-]{6,20}$/;
+const VIDEO_URL_IN_TEXT =
+  /(?:https?:)?\/\/(?:www\.|m\.)?(?:youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|watch\?(?:[^"'\s>]*?[&;])?v=)|youtu\.be\/)([\w-]{11})|(?:https?:)?\/\/(?:player\.)?vimeo\.com\/(?:video\/)?(\d{5,12})/i;
+
+// Szövegben (pl. <object> markupban) keres videó-URL-t.
+function findVideoInText(str) {
+  const m = VIDEO_URL_IN_TEXT.exec(String(str || ''));
+  if (!m) return null;
+  if (m[1] && m[1] !== 'videoseries') return { p: 'youtube', id: m[1] };
+  if (m[2]) return { p: 'vimeo', id: m[2] };
+  return null;
+}
+
+// Egy elem összes attribútumából (src, data-src, data-cookieblock-src, ...) megpróbál videót kinyerni.
+function videoFromAttrs(a, tag) {
+  for (const k in a) {
+    const v = parseVideoSrc(a[k]);
+    if (v) return v;
+  }
+  const idAttr = a.videoid || a['data-videoid'] || a['data-video-id'] || a['data-youtube-id'] || a['data-yt-id'];
+  if (idAttr && YT_ID.test(idAttr) && /youtube|(^|[\s-])yt([\s-]|$)/i.test(`${tag} ${a.class || ''}`)) {
+    return { p: 'youtube', id: idAttr };
+  }
+  return null;
+}
+
+function videoPh(v) {
   return v ? `<x-video data-p="${v.p}" data-id="${v.id}"></x-video>` : '';
 }
 
@@ -444,9 +495,16 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
   const state = { recent: '', stop: false, href: '', textCount: 0, videoCount: 0 };
   const seenVideos = new Set();
 
+  function isStop(text) {
+    if (STOP_MARKER.test(text)) return true;
+    return state.textCount + state.videoCount >= 1 && COMMENT_MARKER.test(text);
+  }
+
   function pushVideo(vnode) {
-    const p = vnode.attrs['data-p'];
-    const id = vnode.attrs['data-id'];
+    pushVideoData(vnode.attrs['data-p'], vnode.attrs['data-id']);
+  }
+
+  function pushVideoData(p, id) {
     if (!p || !id) return;
     const key = `${p}:${id}`;
     if (seenVideos.has(key) || state.videoCount >= 3) return;
@@ -520,7 +578,7 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
         return;
       }
       const tt = t.trim();
-      if (state.textCount >= 1 && tt.length > 0 && tt.length < 80 && STOP_MARKER.test(tt)) {
+      if (tt.length > 0 && tt.length < 80 && isStop(tt)) {
         state.stop = true;
         return;
       }
@@ -542,16 +600,24 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
       if (vid) pushVideo(vid);
       const { text, linkRatio } = textInfo(node);
       if (!text) return;
-      if (text.length < 80 && STOP_MARKER.test(text)) {
+      if (text.length < 80 && isStop(text)) {
         state.stop = true;
         return;
+      }
+      // Önmagában álló YouTube/Vimeo link vagy URL (pl. automatikus beágyazás helye) = videó.
+      if (!vid && text.length <= 160 && (linkRatio > 0.9 || /^https?:\/\/\S+$/.test(text))) {
+        const v = parseVideoSrc(firstLinkHref(node)) || parseVideoSrc(text);
+        if (v) {
+          pushVideoData(v.p, v.id);
+          return;
+        }
       }
       // Linkbe csomagolt bekezdés = lista-elem leadje, nem cikkszöveg.
       if (wrapped) {
         state.recent = text.slice(-160);
         return;
       }
-      if (text.length >= 45 && !isNoiseText(text) && !(linkRatio > 0.6 && text.length < 250)) {
+      if (text.length >= cfg.minLen && !isNoiseText(text) && !(linkRatio > 0.6 && text.length < 250)) {
         pushText('p', text, node);
       }
       state.recent = text.slice(-160);
@@ -561,7 +627,7 @@ function extractBlocks(container, base, skipKeys, opts = {}) {
     if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
       const { text, linkRatio } = textInfo(node);
       if (!text) return;
-      if (STOP_MARKER.test(text)) {
+      if (isStop(text)) {
         state.stop = true;
         return;
       }
@@ -650,7 +716,7 @@ function finalizeBlocks(blocks, allowLeadingImage) {
       last = i;
     }
   });
-  if (first === -1) return [];
+  if (first === -1) return blocks.filter((b) => b.t === 'video').slice(0, 3);
 
   const out = [];
   let leadingUsed = false;
@@ -702,7 +768,6 @@ function extractOgImage(rawHtml, base) {
 function runPass(body, mode, baseUrl, skipKeys, heroKnown, opts) {
   const flagged = [];
   const total = computeScore(body);
-  if (total < 120) return { blocks: [], textBlocks: 0 };
 
   if (mode !== 'none') {
     markClassNoise(body, total, mode, flagged);
@@ -716,7 +781,8 @@ function runPass(body, mode, baseUrl, skipKeys, heroKnown, opts) {
   for (const n of flagged) n.noise = false;
 
   const textBlocks = blocks.filter((b) => b.t === 'p' || b.t === 'q').length;
-  return { blocks, textBlocks, mode, container: opts.debug ? pathOf(container) : undefined };
+  const videos = blocks.filter((b) => b.t === 'video').length;
+  return { blocks, textBlocks, videos, mode, container: opts.debug ? pathOf(container) : undefined };
 }
 
 export function extractArticle(rawHtml, baseUrl, heroUrl = '', opts = {}) {
@@ -727,11 +793,16 @@ export function extractArticle(rawHtml, baseUrl, heroUrl = '', opts = {}) {
   const html = rawHtml
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<head\b[\s\S]*?<\/head\s*>/i, '')
-    .replace(/<iframe\b([^>]*)>[\s\S]*?<\/iframe\s*>/gi, (m, attrs) => videoPlaceholder(attrs))
-    .replace(/<lite-youtube\b([^>]*)>/gi, (m, attrs) => {
-      const a = parseAttrs(attrs);
-      return /^[\w-]{6,20}$/.test(a.videoid || '') ? `<x-video data-p="youtube" data-id="${a.videoid}"></x-video>` : '';
-    })
+    .replace(/<iframe\b([^>]*)>[\s\S]*?<\/iframe\s*>/gi, (m, attrs) => videoPh(videoFromAttrs(parseAttrs(attrs), 'iframe')))
+    .replace(/<object\b[^>]*>[\s\S]*?<\/object\s*>/gi, (m) => videoPh(findVideoInText(m)))
+    .replace(/<embed\b([^>]*)>/gi, (m, attrs) => videoPh(videoFromAttrs(parseAttrs(attrs), 'embed')))
+    .replace(
+      /<(lite-youtube|amp-youtube|youtube-video|div|span|figure|section|p)\b[^>]*(?:youtu|vimeo|video-?id)[^>]*>/gi,
+      (m, tag) => {
+        const v = videoFromAttrs(parseAttrs(m.slice(tag.length + 1, -1)), tag.toLowerCase());
+        return v ? m + videoPh(v) : m;
+      }
+    )
     .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<(nav|footer|aside|form|select|button|dialog)\b[\s\S]*?<\/\1\s*>/gi, '');
 
@@ -745,12 +816,22 @@ export function extractArticle(rawHtml, baseUrl, heroUrl = '', opts = {}) {
   if (ogImage) skipKeys.add(imageBaseKey(ogImage));
   const heroKnown = Boolean(resolvedHero || ogImage);
 
-  let best = { blocks: [], textBlocks: 0 };
-  for (const mode of ['strong', 'soft', 'none']) {
-    const r = runPass(body, mode, baseUrl, new Set(skipKeys), heroKnown, opts);
-    if (r.textBlocks > best.textBlocks) best = r;
-    if (r.textBlocks >= 2) break;
+  const score = (r) => Math.min(2, r.textBlocks) + (r.videos ? 1 : 0);
+  let best = { blocks: [], textBlocks: 0, videos: 0 };
+
+  // Módonként: előbb a normál, aztán a lazított bekezdés-küszöb (rövid, videó-központú posztokhoz).
+  // Gyengébb szűrésű módra csak akkor lépünk, ha az erősebb semmit (szöveget/videót) nem adott.
+  outer: for (const mode of ['strong', 'soft', 'none']) {
+    for (const minLen of [45, 18]) {
+      cfg.minLen = minLen;
+      const r = runPass(body, mode, baseUrl, new Set(skipKeys), heroKnown, opts);
+      if (score(r) > score(best)) best = r;
+      if (r.textBlocks >= 2) break outer;
+      if (r.textBlocks >= 1 && r.videos >= 1) break outer;
+    }
+    if (best.videos >= 1) break;
   }
+  cfg.minLen = 45;
 
   const out = { ogImage, blocks: best.blocks };
   if (opts.debug) {
@@ -843,7 +924,7 @@ export async function onRequestGet(context) {
 
   const cache = caches.default;
   const cacheKey = new Request(
-    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(target.href)}&hero=${encodeURIComponent(heroUrl)}&v=blocks3`,
+    `${reqUrl.origin}/api/reader?url=${encodeURIComponent(target.href)}&hero=${encodeURIComponent(heroUrl)}&v=blocks5`,
     { method: 'GET' }
   );
   const cached = debug ? null : await cache.match(cacheKey);
