@@ -337,6 +337,183 @@ async function fetchWithTimeout(feedUrl, timeoutMs = 4500) {
 }
 
 const FRESH_MIN_AGE_MS = 30 * 1000;
+const RAW_TTL_S = 600;
+const MAX_RESULT_CLUSTERS = 40;
+
+function jsonResponse(obj, headers = {}) {
+  return new Response(JSON.stringify(obj), {
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers }
+  });
+}
+
+// Egy rovat összes feedjének lekérése, összefésülése, deduplikálása (időrendben, csoportosítás nélkül).
+async function fetchCategoryRaw(cat) {
+  const results = await Promise.allSettled(FEEDS[cat].map((feedUrl) => fetchWithTimeout(feedUrl, 4500)));
+
+  const seenUrls = new Set();
+  const seenTitles = new Set();
+  const merged = [];
+
+  for (const r of results) {
+    if (r.status !== 'fulfilled') continue;
+    for (const item of r.value) {
+      const titleKey = item.title.toLowerCase().slice(0, 65);
+      if (seenUrls.has(item.link) || seenTitles.has(titleKey)) continue;
+      seenUrls.add(item.link);
+      seenTitles.add(titleKey);
+      merged.push(item);
+    }
+  }
+
+  merged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+  return merged;
+}
+
+function rawCacheKey(origin, cat) {
+  return new Request(`${origin}/api/feed?cat=${encodeURIComponent(cat)}&raw=1&v=raw1`, { method: 'GET' });
+}
+
+// allowEmpty: sikertelen rovatot is eltárolunk rövid időre, hogy a keresés ne próbálkozzon vele újra és újra.
+function storeRaw(context, cache, origin, cat, items, allowEmpty = false) {
+  if (!items.length && !allowEmpty) return;
+  const ttl = items.length ? RAW_TTL_S : 60;
+  const resp = jsonResponse({ items: items.slice(0, 200) }, { 'Cache-Control': `public, max-age=${ttl}` });
+  context.waitUntil(cache.put(rawCacheKey(origin, cat), resp));
+}
+
+/* ------------------------------------------------------------------ */
+/* Keresés                                                            */
+/* ------------------------------------------------------------------ */
+
+// Kisbetű + ékezetmentesítés (ő/ű is): "Orbánnak" -> "orbannak".
+function normSearch(str = '') {
+  return String(str).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+// "idézőjeles kifejezés" + sima szavak; minden szónak/kifejezésnek szerepelnie kell (ÉS).
+function parseQuery(q) {
+  const phrases = [];
+  const rest = q.replace(/"([^"]{2,60})"/g, (m, ph) => {
+    const n = normSearch(ph).replace(/\s+/g, ' ').trim();
+    if (n) phrases.push(n);
+    return ' ';
+  });
+  const tokens = normSearch(rest)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t.length >= 2)
+    .slice(0, 6);
+  return { tokens, phrases: phrases.slice(0, 3) };
+}
+
+// 2 = címtalálat, 1 = kivonat/forrás találat, 0 = nincs találat.
+function matchScore(item, pq) {
+  const title = normSearch(item.title);
+  const ok = (h) => pq.tokens.every((t) => h.includes(t)) && pq.phrases.every((ph) => h.includes(ph));
+  if (ok(title)) return 2;
+  const hay = `${title} ${normSearch(item.excerpt)} ${normSearch(item.source)}`;
+  return ok(hay) ? 1 : 0;
+}
+
+async function getWebResults(context, cache, origin, q, force) {
+  const key = new Request(`${origin}/api/feed?q=${encodeURIComponent(q.toLowerCase())}&web=1&v=web1`, { method: 'GET' });
+  const cached = await cache.match(key);
+  if (cached) {
+    const at = Number(cached.headers.get('X-Cached-At') || 0);
+    if (!force || Date.now() - at < FRESH_MIN_AGE_MS) {
+      try {
+        return (await cached.json()).items || [];
+      } catch {}
+    }
+  }
+
+  const gUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=hu&gl=HU&ceid=HU:hu`;
+  const items = (await fetchWithTimeout(gUrl, 4500)).slice(0, 40);
+  if (items.length) {
+    context.waitUntil(
+      cache.put(key, jsonResponse({ items }, { 'Cache-Control': 'public, max-age=600', 'X-Cached-At': String(Date.now()) }))
+    );
+  }
+  return items;
+}
+
+async function handleSearch(context, rawQuery, force) {
+  const q = rawQuery.replace(/\s+/g, ' ').trim().slice(0, 80);
+  const pq = parseQuery(q);
+  if (!pq.tokens.length && !pq.phrases.length) {
+    return jsonResponse({ items: [], query: q, partial: false }, { 'Cache-Control': 'no-store' });
+  }
+
+  const origin = new URL(context.request.url).origin;
+  const cache = caches.default;
+  const cats = Object.keys(FEEDS);
+
+  // 1) A rovatonként már gyorsítótárazott nyers tételek. Cache-hiányból legfeljebb EGY rovatot
+  //    töltünk be kérésenként (CPU-/kérésszám-limit miatt); a többit a normál betöltés tölti fel.
+  const rawLists = [];
+  const missing = [];
+  for (const cat of cats) {
+    const hit = await cache.match(rawCacheKey(origin, cat));
+    if (hit) {
+      try {
+        rawLists.push((await hit.json()).items || []);
+        continue;
+      } catch {}
+    }
+    missing.push(cat);
+  }
+  // 2) Google Hírek keresés (szélesebb lefedettség) – a hiányzó rovat betöltésével párhuzamosan.
+  const webPromise = getWebResults(context, cache, origin, q, force);
+
+  if (missing.length) {
+    const cat = missing.shift();
+    const items = await fetchCategoryRaw(cat);
+    storeRaw(context, cache, origin, cat, items, true);
+    rawLists.push(items);
+  }
+
+  const web = await webPromise;
+
+  const seen = new Set();
+  const merged = [];
+  const scoreOf = new Map();
+  const add = (item, score) => {
+    const tk = item.title.toLowerCase().slice(0, 65);
+    if (seen.has(item.link) || seen.has('t:' + tk)) return;
+    seen.add(item.link);
+    seen.add('t:' + tk);
+    scoreOf.set(item.link, score);
+    merged.push(item);
+  };
+
+  for (const list of rawLists) {
+    for (const item of list) {
+      const sc = matchScore(item, pq);
+      if (sc) add(item, sc);
+    }
+  }
+  for (const item of web) add(item, matchScore(item, pq));
+
+  merged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+  const clusters = clusterStories(merged);
+
+  const rank = (c) => {
+    let best = scoreOf.get(c.link) || 0;
+    for (const r of c.related || []) best = Math.max(best, scoreOf.get(r.link) || 0);
+    return best;
+  };
+  const ranked = clusters
+    .map((c, i) => ({ c, i, r: rank(c) }))
+    .sort((a, b) => b.r - a.r || a.i - b.i)
+    .slice(0, MAX_RESULT_CLUSTERS)
+    .map((x) => x.c);
+
+  return jsonResponse(
+    { items: ranked, query: q, partial: missing.length > 0 },
+    { 'Cache-Control': 'no-store' }
+  );
+}
+
+/* ------------------------------------------------------------------ */
 
 export async function onRequestGet(context) {
   // Csak a saját oldalunk hívhassa böngészőből.
@@ -346,10 +523,14 @@ export async function onRequestGet(context) {
   }
 
   const url = new URL(context.request.url);
+  const forceRefresh = url.searchParams.get('fresh') === '1';
+
+  const query = (url.searchParams.get('q') || '').trim();
+  if (query) return handleSearch(context, query, forceRefresh);
+
   const cat = Object.prototype.hasOwnProperty.call(FEEDS, url.searchParams.get('cat') || '')
     ? url.searchParams.get('cat')
     : 'top';
-  const forceRefresh = url.searchParams.get('fresh') === '1';
 
   const cache = caches.default;
   const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster6`, { method: 'GET' });
@@ -364,40 +545,21 @@ export async function onRequestGet(context) {
     }
   }
 
-  const urls = FEEDS[cat];
-  const results = await Promise.allSettled(
-    urls.map((feedUrl) => fetchWithTimeout(feedUrl, 4500))
-  );
-
-  const seenUrls = new Set();
-  const seenTitles = new Set();
-  const rawMerged = [];
-
-  for (const r of results) {
-    if (r.status !== 'fulfilled') continue;
-    for (const item of r.value) {
-      const titleKey = item.title.toLowerCase().slice(0, 65);
-      if (seenUrls.has(item.link) || seenTitles.has(titleKey)) continue;
-      seenUrls.add(item.link);
-      seenTitles.add(titleKey);
-      rawMerged.push(item);
-    }
-  }
-
-  rawMerged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+  const rawMerged = await fetchCategoryRaw(cat);
   const clustered = clusterStories(rawMerged);
   const finalItems = clustered.slice(0, 35);
 
-  const response = new Response(JSON.stringify({ items: finalItems }), {
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
+  const response = jsonResponse(
+    { items: finalItems },
+    {
       'Cache-Control': finalItems.length > 0 ? 'public, max-age=300, s-maxage=300' : 'no-store',
       'X-Cached-At': String(Date.now())
     }
-  });
+  );
 
   if (finalItems.length > 0) {
     context.waitUntil(cache.put(cacheKey, response.clone()));
+    storeRaw(context, cache, url.origin, cat, rawMerged);
   }
   return response;
 }
