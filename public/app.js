@@ -3,6 +3,10 @@
     const feedGrid = document.getElementById('feedGrid');
     const tabs = document.getElementById('tabs');
     const refreshBtn = document.getElementById('refreshBtn');
+    const searchBtn = document.getElementById('searchBtn');
+    const searchForm = document.getElementById('searchForm');
+    const searchInput = document.getElementById('searchInput');
+    const searchInfo = document.getElementById('searchInfo');
     const readerBackdrop = document.getElementById('readerBackdrop');
     const readerOverlay = document.getElementById('readerOverlay');
     const readerSources = document.getElementById('readerSources');
@@ -126,6 +130,83 @@
       } finally {
         refreshBtn.classList.remove('loading');
       }
+    }
+
+    // ---- Keresés ----
+    let searchMode = false;
+    let currentQuery = '';
+
+    function openSearchBar() {
+      searchForm.hidden = false;
+      searchBtn.classList.add('active');
+      searchBtn.setAttribute('aria-expanded', 'true');
+      searchInput.focus();
+    }
+
+    function leaveSearch({ reload = true } = {}) {
+      const wasSearching = searchMode;
+      searchMode = false;
+      currentQuery = '';
+      searchInput.value = '';
+      searchForm.hidden = true;
+      searchInfo.hidden = true;
+      searchInfo.innerHTML = '';
+      searchBtn.classList.remove('active');
+      searchBtn.setAttribute('aria-expanded', 'false');
+
+      if (wasSearching && reload) {
+        tabs.querySelectorAll('.tab').forEach((t) => {
+          t.classList.toggle('active', t.dataset.cat === currentCategory);
+        });
+        loadFeed(currentCategory);
+      }
+    }
+
+    function showSearchInfo(html) {
+      searchInfo.hidden = false;
+      searchInfo.innerHTML = `<span>${html}</span><button type="button" id="searchClear">Törlés ✕</button>`;
+    }
+
+    async function runSearch(rawQuery, force = false) {
+      const q = String(rawQuery || '').replace(/\s+/g, ' ').trim();
+      if (q.length < 2) return;
+
+      searchMode = true;
+      currentQuery = q;
+      tabs.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      feedGrid.innerHTML = `<div class="status-box">Keresés: „${esc(q)}”…</div>`;
+      showSearchInfo(`Keresés: „${esc(q)}”`);
+      refreshBtn.classList.add('loading');
+
+      try {
+        const res = await fetch(`/api/feed?q=${encodeURIComponent(q)}${force ? '&fresh=1' : ''}`);
+        if (!res.ok) throw new Error('search ' + res.status);
+        const data = await res.json();
+        if (!searchMode || currentQuery !== q) return; // közben másik keresés indult
+
+        const items = data.items || [];
+        const partialNote = data.partial ? ' • részleges: egyes rovatok még töltődnek' : '';
+
+        if (!items.length) {
+          feedGrid.innerHTML = `<div class="status-box">Nincs találat erre: „${esc(q)}”.<br><small>Próbáld rövidebb szóval vagy a szótővel (pl. „orbán”).</small></div>`;
+          showSearchInfo(`„${esc(q)}” – nincs találat${partialNote}`);
+          return;
+        }
+
+        renderCards(items);
+        main_scrollTop();
+        showSearchInfo(`„${esc(q)}” – ${items.length} találat${partialNote}`);
+      } catch {
+        if (!searchMode || currentQuery !== q) return;
+        feedGrid.innerHTML = `<div class="status-box">A keresés most nem sikerült. Próbáld újra!</div>`;
+      } finally {
+        refreshBtn.classList.remove('loading');
+      }
+    }
+
+    function main_scrollTop() {
+      const m = document.getElementById('feedContainer');
+      if (m) m.scrollTop = 0;
     }
 
     function prefetchOtherCategories() {
@@ -499,8 +580,12 @@
       }
 
       if (!readerOverlay.classList.contains('open')) {
-        if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
-          loadFeed(currentCategory, true);
+        if (e.key === '/' && !e.metaKey && !e.ctrlKey) {
+          e.preventDefault();
+          openSearchBar();
+        } else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
+          if (searchMode) runSearch(currentQuery, true);
+          else loadFeed(currentCategory, true);
         } else if (['1', '2', '3', '4'].includes(e.key)) {
           const tabBtns = Array.from(tabs.querySelectorAll('.tab'));
           const targetTab = tabBtns[Number(e.key) - 1];
@@ -512,12 +597,35 @@
     tabs.addEventListener('click', (e) => {
       const btn = e.target.closest('.tab');
       if (!btn) return;
+      if (searchMode || !searchForm.hidden) leaveSearch({ reload: false });
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
       btn.classList.add('active');
       loadFeed(btn.dataset.cat);
     });
 
-    refreshBtn.addEventListener('click', () => loadFeed(currentCategory, true));
+    refreshBtn.addEventListener('click', () => {
+      if (searchMode) runSearch(currentQuery, true);
+      else loadFeed(currentCategory, true);
+    });
+
+    searchBtn.addEventListener('click', () => {
+      if (searchForm.hidden) openSearchBar();
+      else leaveSearch();
+    });
+
+    searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      runSearch(searchInput.value);
+      searchInput.blur(); // iPhone: a billentyűzet elbújik, látszanak a találatok
+    });
+
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') leaveSearch();
+    });
+
+    searchInfo.addEventListener('click', (e) => {
+      if (e.target.closest('#searchClear')) leaveSearch();
+    });
 
     loadFeed('top').then(() => prefetchOtherCategories());
 

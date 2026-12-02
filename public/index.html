@@ -156,6 +156,61 @@
       opacity: 0.6;
     }
 
+    .search-bar {
+      display: flex;
+      gap: 8px;
+      padding: 0 12px 10px;
+      width: 100%;
+    }
+
+    .search-bar[hidden],
+    .search-info[hidden] {
+      display: none;
+    }
+
+    .search-bar input {
+      flex: 1 1 auto;
+      min-width: 0;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 16px; /* 16px alatt az iOS ráközelít a mezőre */
+      padding: 9px 14px;
+      border-radius: 999px;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    .search-bar input:focus {
+      border-color: var(--accent);
+    }
+
+    .search-info {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 16px 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .search-info button {
+      background: none;
+      border: 0;
+      padding: 2px 4px;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    #searchBtn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
     .tabs {
       display: flex;
       gap: 5px;
@@ -730,6 +785,13 @@
         max-width: 680px;
       }
 
+      .search-bar,
+      .search-info {
+        max-width: 680px;
+        padding-left: 24px;
+        padding-right: 24px;
+      }
+
       .tab {
         font-size: 13px;
         padding: 7px 14px;
@@ -875,7 +937,8 @@
       <div class="top-bar">
         <div class="brand">CleanReader<span class="dot">.</span><span class="sub">Ad-Free</span></div>
         <div class="top-actions">
-          <span class="kbd-hint">ESC: bezárás • R: frissítés</span>
+          <span class="kbd-hint">ESC: bezárás • R: frissítés • /: keresés</span>
+          <button class="refresh-btn" id="searchBtn" type="button" aria-expanded="false">Keresés</button>
           <button class="refresh-btn" id="refreshBtn">Frissítés</button>
         </div>
       </div>
@@ -885,6 +948,11 @@
         <button class="tab" data-cat="economy">Gazdaság</button>
         <button class="tab" data-cat="culture">Kultúra</button>
       </nav>
+      <form class="search-bar" id="searchForm" role="search" hidden>
+        <input type="search" id="searchInput" placeholder="Keresés a hírekben…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="80" aria-label="Keresés">
+        <button type="submit" class="refresh-btn">Mehet</button>
+      </form>
+      <div class="search-info" id="searchInfo" hidden></div>
     </div>
   </header>
 

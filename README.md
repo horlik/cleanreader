@@ -30,6 +30,17 @@ cikket lekérne. Zárd le Cloudflare Access-szel (ingyenes legfeljebb 50 felhasz
   képarányú kép, „Hirdetés"/„Kapcsolódó" környezetű kép, és minden, ami egy „Ez is érdekelhet" jellegű cím után jön.
 - Ha az RSS-ben nem volt kép, az oldal `og:image`-e lesz a főkép.
 
+## Keresés
+A fejléc **Keresés** gombja (vagy a `/` billentyű) megnyit egy keresősávot. A keresés két forrásból dolgozik:
+- **A saját forrásaid** friss tételei (mind a 4 rovat, 19 feed): ékezet- és kisbetű-független, a szótő is elég
+  (`orban` megtalálja az „Orbánnak"-ot), minden szónak szerepelnie kell, és `"idézőjeles kifejezés"` is működik.
+- **Google Hírek** keresés-találatai a szélesebb lefedettségért (ezek átirányító linkek, ezért az olvasónézet gyakran
+  csak a kivonatot és az „eredeti cikkhez" linket mutatja).
+
+A találatok csoportosítva jönnek (ugyanaz a hír több forrásból egy kártyán), a címben találók előre kerülnek.
+Keresés közben az `R`/Frissítés a keresést frissíti, a rovatfülre kattintás vagy az `Esc`/Törlés kilép belőle.
+Az első keresés után néhány másodpercig a találatok „részlegesek" lehetnek, amíg a rovatok háttérben betöltődnek.
+
 ## Beágyazott videók
 A cikkben talált YouTube- és Vimeo-beágyazások előnézeti képként jelennek meg lejátszás-gombbal; a lejátszó
 (YouTube esetén a `youtube-nocookie.com`) csak koppintásra töltődik be, és az olvasó bezárásakor leáll.
