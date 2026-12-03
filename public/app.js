@@ -112,7 +112,7 @@
         articlesCache[category] = stored.items;
         renderCards(stored.items);
         if (Date.now() - stored.ts < CACHE_TTL_MS) return;
-      } else {
+      } else if (!(force && articlesCache[category] && articlesCache[category].length)) {
         feedGrid.innerHTML = `<div class="status-box">CleanReader friss lapszám összeállítása...</div>`;
       }
 
@@ -184,6 +184,14 @@
         const data = await res.json();
         if (!searchMode || currentQuery !== q) return; // közben másik keresés indult
 
+        // Az új szerver visszaküldi a keresést ("query"). Ha nincs benne, a régi feed.js fut
+        // (az nem ismeri a keresést, és a rovat tételeit adná vissza találatként).
+        if (typeof data.query !== 'string') {
+          feedGrid.innerHTML = `<div class="status-box">A keresés még nem érhető el: a szerveren a régi <b>functions/api/feed.js</b> fut.<br><small>Töltsd fel az újat, és várd meg a Cloudflare telepítését.</small></div>`;
+          showSearchInfo('A szerver még nem támogatja a keresést');
+          return;
+        }
+
         const items = data.items || [];
         const partialNote = data.partial ? ' • részleges: egyes rovatok még töltődnek' : '';
 
@@ -208,6 +216,130 @@
       const m = document.getElementById('feedContainer');
       if (m) m.scrollTop = 0;
     }
+
+    // ---- Vissza a tetejére gomb ----
+    (function setupToTop() {
+      const main = document.getElementById('feedContainer');
+      const btn = document.getElementById('toTop');
+      if (!main || !btn) return;
+
+      const SHOW_AFTER = 300; // px-nyi görgetés után jelenik meg
+      let ticking = false;
+
+      function update() {
+        ticking = false;
+        const show = main.scrollTop > SHOW_AFTER;
+        btn.classList.toggle('visible', show);
+        btn.tabIndex = show ? 0 : -1;
+      }
+
+      main.addEventListener('scroll', () => {
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(update);
+        }
+      }, { passive: true });
+
+      btn.addEventListener('click', () => {
+        try {
+          main.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch {
+          main.scrollTop = 0;
+        }
+      });
+
+      update();
+    })();
+
+    // ---- Lehúzásra frissítés (pull-to-refresh) ----
+    (function setupPullToRefresh() {
+      const main = document.getElementById('feedContainer');
+      const ptr = document.getElementById('ptr');
+      if (!main || !ptr) return;
+
+      const THRESHOLD = 64; // ennyi px-es behúzott magasságnál indul a frissítés
+      const MAX = 96;
+      let startX = 0;
+      let startY = 0;
+      let tracking = false;
+      let pulling = false;
+      let busy = false;
+
+      function setHeight(h, animate) {
+        ptr.style.transition = animate ? 'height 0.25s ease' : 'none';
+        ptr.style.height = h + 'px';
+      }
+
+      main.addEventListener('touchstart', (e) => {
+        // Csak a lista tetejéről induló, egyujjas húzás számít.
+        if (busy || e.touches.length !== 1 || main.scrollTop > 0) {
+          tracking = false;
+          return;
+        }
+        tracking = true;
+        pulling = false;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+      }, { passive: true });
+
+      main.addEventListener('touchmove', (e) => {
+        if (!tracking) return;
+        const dy = e.touches[0].clientY - startY;
+        const dx = e.touches[0].clientX - startX;
+
+        if (!pulling) {
+          // Felfelé vagy oldalra görgetés: nem a mi dolgunk.
+          if (dy < -6 || (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy))) {
+            tracking = false;
+            return;
+          }
+          if (dy < 10) return;
+          if (main.scrollTop > 0) {
+            tracking = false;
+            return;
+          }
+          pulling = true;
+        }
+
+        e.preventDefault(); // ne "rugózzon" a lista, és ne induljon natív frissítés
+        const h = Math.max(0, Math.min(MAX, dy * 0.5));
+        setHeight(h, false);
+        ptr.style.setProperty('--r', Math.round((h / THRESHOLD) * 180) + 'deg');
+        ptr.classList.toggle('ready', h >= THRESHOLD);
+      }, { passive: false });
+
+      async function release() {
+        const wasPulling = pulling;
+        tracking = false;
+        pulling = false;
+        if (!wasPulling) return;
+
+        const h = parseFloat(ptr.style.height) || 0;
+        if (h < THRESHOLD || busy) {
+          ptr.classList.remove('ready');
+          setHeight(0, true);
+          return;
+        }
+
+        busy = true;
+        ptr.classList.remove('ready');
+        ptr.classList.add('loading');
+        setHeight(48, true);
+        const t0 = Date.now();
+        try {
+          if (searchMode) await runSearch(currentQuery, true);
+          else await loadFeed(currentCategory, true);
+        } catch {}
+        // Legalább 0,6 mp-ig látszódjon a pörgő jelző, hogy érezhető legyen a frissítés.
+        await new Promise((r) => setTimeout(r, Math.max(0, 600 - (Date.now() - t0))));
+        ptr.classList.remove('loading');
+        setHeight(0, true);
+        busy = false;
+      }
+
+      main.addEventListener('touchend', release);
+      main.addEventListener('touchcancel', release);
+    })();
 
     function prefetchOtherCategories() {
       const cats = ['tech', 'economy', 'culture'];
