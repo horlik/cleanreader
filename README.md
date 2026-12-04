@@ -30,6 +30,13 @@ cikket lekérne. Zárd le Cloudflare Access-szel (ingyenes legfeljebb 50 felhasz
   képarányú kép, „Hirdetés"/„Kapcsolódó" környezetű kép, és minden, ami egy „Ez is érdekelhet" jellegű cím után jön.
 - Ha az RSS-ben nem volt kép, az oldal `og:image`-e lesz a főkép.
 
+## Magazin-elrendezés (asztali nézet, 820 px felett)
+A kezdőlapon a legfrissebb hír **vezércikként** a teljes sort elfoglalja (nagy kép balra, nagy cím, kivonat és
+az első két további forrás jobbra, „A nap híre" jelzéssel; a többi rovatban „Kiemelt hír"). Alatta egy sor
+**kisebb kártya** (széles képernyőn 4, közepesen 3 darab, rövid címmel), utána a **hagyományos méretű** kártyák
+(3, illetve 2 oszlopban). A keresési találatok egyenletes rácsban jelennek meg. Telefonon a teljes képernyős,
+görgetésre pattanó kártyák maradtak. Az elrendezés tisztán CSS-ből áll (`.tier-hero`, `.tier-compact`).
+
 ## Keresés
 A fejléc **Keresés** gombja (vagy a `/` billentyű) megnyit egy keresősávot. A keresés két forrásból dolgozik:
 - **A saját forrásaid** friss tételei (mind a 4 rovat, 19 feed): ékezet- és kisbetű-független, a szótő is elég

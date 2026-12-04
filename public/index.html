@@ -991,12 +991,153 @@
         font-size: 18px;
         line-height: 1.78;
       }
+
+      /* ---------- Magazin-elrendezés: vezércikk + kisebb kártyák + hagyományos sor ---------- */
+      .feed-grid.magazine {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+      }
+
+      .feed-grid.magazine > .card-wrapper {
+        grid-column: span 3;
+      }
+
+      .feed-grid.magazine > .card-wrapper.tier-hero {
+        grid-column: 1 / -1;
+      }
+
+      .feed-grid.magazine > .card-wrapper.tier-compact {
+        grid-column: span 2;
+      }
+
+      /* Vezércikk: teljes sor, nagy kép balra, nagy cím jobbra */
+      .feed-grid.magazine > .tier-hero .card {
+        flex-direction: row;
+        min-height: 380px;
+        border-radius: 24px;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .card-cover {
+        flex: 0 0 54%;
+        width: 54%;
+        height: auto;
+        min-height: 380px;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .card-cover img {
+        object-position: center 30%;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .card-body {
+        flex: 1 1 0;
+        min-width: 0; /* különben a hosszú sorok kinyomják a kártyát a rácsból */
+        padding: 28px 34px 22px;
+        gap: 14px;
+        justify-content: space-between;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .related-item,
+      .feed-grid.magazine > .tier-hero .card .related-title {
+        min-width: 0;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .related-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* A vezércikken csak az első két további forrás látszik, hogy ne legyen túl magas */
+      .feed-grid.magazine > .tier-hero .card .related-item:nth-child(n+4) {
+        display: none;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .card-body::before {
+        content: "Kiemelt hír";
+        align-self: flex-start;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: #ffffff;
+        background: var(--accent);
+        padding: 5px 12px;
+        border-radius: 999px;
+      }
+
+      .feed-grid[data-cat="top"].magazine > .tier-hero .card .card-body::before {
+        content: "A nap híre";
+      }
+
+      .feed-grid.magazine > .tier-hero .card .card-title {
+        font-size: clamp(25px, 2.35vw, 35px);
+        line-height: 1.17;
+        letter-spacing: -0.02em;
+        -webkit-line-clamp: 5;
+        margin-bottom: 12px;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .card-excerpt {
+        font-size: 17px;
+        line-height: 1.55;
+        -webkit-line-clamp: 5;
+      }
+
+      .feed-grid.magazine > .tier-hero .card .card-footer {
+        font-size: 13px;
+      }
+
+      /* Kisebb kártyák a vezércikk alatt: alacsonyabb kép, rövidebb cím, nincs kivonat */
+      .feed-grid.magazine > .tier-compact .card .card-cover {
+        height: 128px;
+        min-height: 128px;
+      }
+
+      .feed-grid.magazine > .tier-compact .card .card-body {
+        padding: 12px 14px 11px;
+        gap: 6px;
+      }
+
+      .feed-grid.magazine > .tier-compact .card .card-title {
+        font-size: 16.5px;
+        line-height: 1.27;
+        -webkit-line-clamp: 3;
+        margin-bottom: 2px;
+      }
+
+      .feed-grid.magazine > .tier-compact .card .card-excerpt,
+      .feed-grid.magazine > .tier-compact .card .related-box,
+      .feed-grid.magazine > .tier-compact .card .read-cta {
+        display: none;
+      }
+
+      /* Kép nélküli kisebb kártyán a kivonat is látszik, hogy ne legyen üres */
+      .feed-grid.magazine > .tier-compact .card.no-image .card-excerpt {
+        display: -webkit-box;
+        font-size: 13.5px;
+        -webkit-line-clamp: 4;
+      }
     }
 
     @media (min-width: 1180px) {
       .feed-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 24px;
+      }
+
+      .feed-grid.magazine {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+      }
+
+      .feed-grid.magazine > .card-wrapper {
+        grid-column: span 4;
+      }
+
+      .feed-grid.magazine > .card-wrapper.tier-hero {
+        grid-column: 1 / -1;
+      }
+
+      .feed-grid.magazine > .card-wrapper.tier-compact {
+        grid-column: span 3;
       }
     }
   </style>

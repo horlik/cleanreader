@@ -353,6 +353,22 @@
       });
     }
 
+    // ---- Magazin-rétegek: 1 vezércikk, utána néhány kisebb kártya, a többi hagyományos ----
+    const wideMQ = window.matchMedia ? window.matchMedia('(min-width: 1180px)') : { matches: false };
+
+    function applyTiers() {
+      // Széles képernyőn a kisebb sor 4, közepesen 3 kártyás, hogy kerek sorok legyenek.
+      const compactCount = wideMQ.matches ? 4 : 3;
+      const wrappers = Array.from(feedGrid.children).filter((el) => el.classList.contains('card-wrapper'));
+      wrappers.forEach((el, i) => {
+        el.classList.toggle('tier-hero', i === 0);
+        el.classList.toggle('tier-compact', i >= 1 && i <= compactCount);
+      });
+    }
+
+    if (wideMQ.addEventListener) wideMQ.addEventListener('change', applyTiers);
+    else if (wideMQ.addListener) wideMQ.addListener(applyTiers);
+
     function renderCards(items) {
       if (!items.length) {
         feedGrid.innerHTML = `<div class="status-box">Nincs megjeleníthető cikk ebben a rovatban.</div>`;
@@ -360,6 +376,9 @@
       }
 
       feedContainer.scrollTop = 0;
+      // Magazin-elrendezés (asztali nézeten): csak a rovatoknál, a keresési találatoknál nem.
+      feedGrid.classList.toggle('magazine', !searchMode);
+      feedGrid.dataset.cat = currentCategory;
       feedGrid.innerHTML = items.map((item, idx) => {
         const hasImage = Boolean(item.image);
         const related = Array.isArray(item.related) ? item.related : [];
@@ -411,6 +430,8 @@
           </div>
         `;
       }).join('');
+
+      applyTiers();
 
       feedGrid.querySelectorAll('.card').forEach(card => {
         card.addEventListener('click', (e) => {
