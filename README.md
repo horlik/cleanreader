@@ -37,6 +37,14 @@ az első két további forrás jobbra, „A nap híre" jelzéssel; a többi rova
 (3, illetve 2 oszlopban). A keresési találatok egyenletes rácsban jelennek meg. Telefonon a teljes képernyős,
 görgetésre pattanó kártyák maradtak. Az elrendezés tisztán CSS-ből áll (`.tier-hero`, `.tier-compact`).
 
+## Lapozás az olvasóban
+Megnyitott cikknél a rovat (vagy a keresési találatok) következő/előző cikkére lehet lépni:
+- **Telefon:** balra húzás = következő, jobbra húzás = előző cikk (a cikk követi az ujjat, rövid húzásnál visszaugrik).
+  A **képernyő bal szélétől (~28 px)** indított jobbra húzás bezárja az olvasót, mint az iOS „vissza" mozdulata.
+- **Fejléc:** „‹ 3 / 12 ›" lapozó gombok; a „← Vissza" gomb mindig bezár.
+- **Asztali gép:** `←` / `→` billentyű lapoz, `Esc` bezár.
+A lista szélein a húzás csak „rugózik", nem lép tovább; bezáráskor a lista a utoljára olvasott kártyához görget.
+
 ## Keresés
 A fejléc **Keresés** gombja (vagy a `/` billentyű) megnyit egy keresősávot. A keresés két forrásból dolgozik:
 - **A saját forrásaid** friss tételei (mind a 4 rovat, 19 feed): ékezet- és kisbetű-független, a szótő is elég

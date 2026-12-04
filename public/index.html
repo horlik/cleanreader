@@ -627,6 +627,55 @@
       padding-bottom: 11px;
     }
 
+    .reader-pager {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .reader-pager[hidden] {
+      display: none;
+    }
+
+    .reader-pager-btn {
+      padding: 3px 12px 5px;
+      font-size: 19px;
+      line-height: 1;
+    }
+
+    .reader-pager-btn:disabled {
+      opacity: 0.32;
+      cursor: default;
+    }
+
+    .reader-pos {
+      min-width: 46px;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Lapozáskor az új cikk az érkezés irányából csúszik be */
+    .reader-scroll.slide-next {
+      animation: reader-in-next 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .reader-scroll.slide-prev {
+      animation: reader-in-prev 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes reader-in-next {
+      from { transform: translateX(56px); opacity: 0; }
+      to { transform: none; opacity: 1; }
+    }
+
+    @keyframes reader-in-prev {
+      from { transform: translateX(-56px); opacity: 0; }
+      to { transform: none; opacity: 1; }
+    }
+
     .reader-btn {
       background: var(--card-bg);
       border: 1px solid var(--border);
@@ -1149,7 +1198,7 @@
       <div class="top-bar">
         <div class="brand">CleanReader<span class="dot">.</span><span class="sub">Ad-Free</span></div>
         <div class="top-actions">
-          <span class="kbd-hint">ESC: bezárás • R: frissítés • /: keresés</span>
+          <span class="kbd-hint">ESC: bezárás • ←/→: lapozás • R: frissítés • /: keresés</span>
           <button class="refresh-btn" id="searchBtn" type="button" aria-expanded="false">Keresés</button>
           <button class="refresh-btn" id="refreshBtn">Frissítés</button>
         </div>
@@ -1183,6 +1232,11 @@
   <section class="reader-overlay" id="readerOverlay" aria-hidden="true">
     <div class="reader-header">
       <button class="reader-btn" id="closeReader">← Vissza</button>
+      <div class="reader-pager" id="readerPager" hidden>
+        <button type="button" class="reader-btn reader-pager-btn" id="readerPrev" aria-label="Előző cikk">‹</button>
+        <span class="reader-pos" id="readerPos"></span>
+        <button type="button" class="reader-btn reader-pager-btn" id="readerNext" aria-label="Következő cikk">›</button>
+      </div>
       <a class="reader-btn" id="openSafari" href="#" target="_blank" rel="noopener noreferrer">Eredeti cikk ↗</a>
     </div>
     <div class="reader-sources" id="readerSources" style="display:none;"></div>

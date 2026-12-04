@@ -13,6 +13,10 @@
     const readerBody = document.getElementById('readerBody');
     const closeReader = document.getElementById('closeReader');
     const openSafari = document.getElementById('openSafari');
+    const readerPager = document.getElementById('readerPager');
+    const readerPrev = document.getElementById('readerPrev');
+    const readerNext = document.getElementById('readerNext');
+    const readerPos = document.getElementById('readerPos');
 
 
     // ---- Biztonsági segédek: minden külső adat escape-elve kerül a DOM-ba ----
@@ -55,6 +59,7 @@
     let articlesCache = {};
     let readerCache = {};
     let lastOpenedIndex = null;
+    let readerList = []; // az a lista, amelyben az olvasó lapozni tud
 
     function isDesktopView() {
       return window.matchMedia('(min-width: 820px)').matches;
@@ -439,6 +444,7 @@
           const groupItem = items[idx];
           const relEl = e.target.closest('.related-item');
           const selectedRelIdx = relEl ? Number(relEl.dataset.relIdx) : -1;
+          readerList = items;
           openStoryGroup(groupItem, idx, selectedRelIdx);
         });
       });
@@ -661,64 +667,140 @@
       readerBackdrop.classList.add('open');
       readerOverlay.setAttribute('aria-hidden', 'false');
 
+      updatePager();
       loadSingleArticleInReader(allVersions[activeVersionIndex]);
     }
 
-    // Mobil érintéses jobbra húzás (desktopon kikapcsolva)
-    let swipeStartX = 0;
-    let swipeStartY = 0;
-    let isHorizontalSwipe = false;
-    let swipeDeltaX = 0;
+    // ---- Lapozás a cikkek között ----
+    function hasNeighbor(dir) {
+      if (lastOpenedIndex === null) return false;
+      const n = lastOpenedIndex + dir;
+      return n >= 0 && n < readerList.length;
+    }
+
+    function updatePager() {
+      const show = lastOpenedIndex !== null && readerList.length > 1;
+      readerPager.hidden = !show;
+      if (!show) return;
+      readerPos.textContent = `${lastOpenedIndex + 1} / ${readerList.length}`;
+      readerPrev.disabled = !hasNeighbor(-1);
+      readerNext.disabled = !hasNeighbor(1);
+    }
+
+    function pageTo(dir) {
+      if (!readerOverlay.classList.contains('open') || !hasNeighbor(dir)) return false;
+      const n = lastOpenedIndex + dir;
+      openStoryGroup(readerList[n], n);
+      readerBody.classList.remove('slide-next', 'slide-prev');
+      void readerBody.offsetWidth; // az animáció újraindításához
+      readerBody.classList.add(dir > 0 ? 'slide-next' : 'slide-prev');
+      return true;
+    }
+
+    readerPrev.addEventListener('click', () => pageTo(-1));
+    readerNext.addEventListener('click', () => pageTo(1));
+
+    // ---- Érintés: balra/jobbra húzás = lapozás; a bal szélről indított jobbra húzás = bezárás (mobil) ----
+    const EDGE_PX = 28;
+    let gTracking = false;
+    let gMode = null; // 'close' | 'page'
+    let gStartX = 0;
+    let gStartY = 0;
+    let gStartT = 0;
+    let gDx = 0;
+    let pagingBusy = false;
 
     readerOverlay.addEventListener('touchstart', (e) => {
-      if (isDesktopView()) return;
-      if (!readerOverlay.classList.contains('open') || e.touches.length !== 1) return;
-      if (e.target.closest('.reader-sources')) return;
-      swipeStartX = e.touches[0].clientX;
-      swipeStartY = e.touches[0].clientY;
-      swipeDeltaX = 0;
-      isHorizontalSwipe = false;
+      if (!readerOverlay.classList.contains('open') || e.touches.length !== 1 || pagingBusy) return;
+      if (e.target.closest('.reader-sources') || e.target.closest('.reader-header')) return;
+      gTracking = true;
+      gMode = null;
+      gDx = 0;
+      gStartX = e.touches[0].clientX;
+      gStartY = e.touches[0].clientY;
+      gStartT = Date.now();
       readerOverlay.classList.remove('dragging');
     }, { passive: true });
 
     readerOverlay.addEventListener('touchmove', (e) => {
-      if (isDesktopView()) return;
-      if (!readerOverlay.classList.contains('open') || e.touches.length !== 1) return;
-      const dx = e.touches[0].clientX - swipeStartX;
-      const dy = e.touches[0].clientY - swipeStartY;
+      if (!gTracking || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - gStartX;
+      const dy = e.touches[0].clientY - gStartY;
 
-      if (!isHorizontalSwipe) {
-        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3 && dx > 0) {
-          isHorizontalSwipe = true;
-          readerOverlay.classList.add('dragging');
-        } else if (Math.abs(dy) > 10) {
+      if (!gMode) {
+        // Függőleges mozdulat: sima görgetés, nem nyúlunk hozzá.
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+          gTracking = false;
           return;
+        }
+        if (!(Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3)) return;
+
+        if (!isDesktopView() && gStartX <= EDGE_PX && dx > 0) {
+          gMode = 'close';
+          readerOverlay.classList.add('dragging');
+        } else {
+          gMode = 'page';
+          readerBody.style.transition = 'none';
         }
       }
 
-      if (isHorizontalSwipe) {
-        swipeDeltaX = Math.max(0, dx);
-        readerOverlay.style.transform = `translateX(${swipeDeltaX}px)`;
-        if (e.cancelable) e.preventDefault();
+      if (e.cancelable) e.preventDefault();
+      gDx = dx;
+
+      if (gMode === 'close') {
+        gDx = Math.max(0, dx);
+        readerOverlay.style.transform = `translateX(${gDx}px)`;
+      } else {
+        // Ha nincs ilyen irányban szomszéd, csak "rugózik" (ellenállás).
+        const can = hasNeighbor(dx < 0 ? 1 : -1);
+        readerBody.style.transform = `translateX(${can ? dx : dx * 0.25}px)`;
       }
     }, { passive: false });
 
-    function finishSwipe() {
-      if (!isHorizontalSwipe) return;
-      const threshold = Math.max(95, window.innerWidth * 0.28);
-      const shouldClose = swipeDeltaX >= threshold;
+    function finishGesture() {
+      const mode = gMode;
+      gTracking = false;
+      gMode = null;
+      if (!mode) return;
 
-      readerOverlay.classList.remove('dragging');
-      readerOverlay.style.transform = '';
-      isHorizontalSwipe = false;
-
-      if (shouldClose) {
-        hideReader({ returnToCard: true });
+      if (mode === 'close') {
+        const threshold = Math.max(95, window.innerWidth * 0.28);
+        readerOverlay.classList.remove('dragging');
+        readerOverlay.style.transform = '';
+        if (gDx >= threshold) hideReader({ returnToCard: true });
+        return;
       }
+
+      const dir = gDx < 0 ? 1 : -1;
+      const dist = Math.abs(gDx);
+      const speed = dist / Math.max(1, Date.now() - gStartT);
+      const commit = hasNeighbor(dir) && (dist >= Math.max(80, window.innerWidth * 0.22) || (dist > 40 && speed > 0.5));
+
+      if (!commit) {
+        // Visszaugrik a helyére.
+        readerBody.style.transition = 'transform 0.2s ease';
+        readerBody.style.transform = '';
+        setTimeout(() => { readerBody.style.transition = ''; }, 230);
+        return;
+      }
+
+      // Az aktuális cikk kicsúszik, majd az új becsúszik.
+      pagingBusy = true;
+      readerBody.style.transition = 'transform 0.16s ease, opacity 0.16s ease';
+      readerBody.style.transform = `translateX(${dir > 0 ? '-' : ''}${Math.round(window.innerWidth * 0.5)}px)`;
+      readerBody.style.opacity = '0';
+      setTimeout(() => {
+        readerBody.style.transition = 'none';
+        readerBody.style.transform = '';
+        readerBody.style.opacity = '';
+        pageTo(dir);
+        pagingBusy = false;
+        setTimeout(() => { readerBody.style.transition = ''; }, 30);
+      }, 170);
     }
 
-    readerOverlay.addEventListener('touchend', finishSwipe, { passive: true });
-    readerOverlay.addEventListener('touchcancel', finishSwipe, { passive: true });
+    readerOverlay.addEventListener('touchend', finishGesture, { passive: true });
+    readerOverlay.addEventListener('touchcancel', finishGesture, { passive: true });
 
     closeReader.addEventListener('click', () => hideReader({ returnToCard: true }));
     readerBackdrop.addEventListener('click', () => hideReader({ returnToCard: false }));
@@ -730,6 +812,11 @@
       if (e.key === 'Escape' && readerOverlay.classList.contains('open')) {
         hideReader({ returnToCard: false });
         return;
+      }
+
+      if (readerOverlay.classList.contains('open')) {
+        if (e.key === 'ArrowRight' && pageTo(1)) e.preventDefault();
+        else if (e.key === 'ArrowLeft' && pageTo(-1)) e.preventDefault();
       }
 
       if (!readerOverlay.classList.contains('open')) {
