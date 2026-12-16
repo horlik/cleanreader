@@ -1,29 +1,24 @@
 const FEEDS = {
   top: [
-    'https://news.google.com/rss?hl=hu&gl=HU&ceid=HU:hu',
     'https://telex.hu/rss',
     'https://24.hu/feed/',
     'https://444.hu/feed',
     'https://www.hirstart.hu/site/publicrss.php?pos=top&pid=8',
-    'https://hungary.rferl.org/api/zppymql-vomx-tpe_jtmr',
     'https://hvg.hu/rss'
   ],
   tech: [
     'https://www.playdome.hu/rss/playdome.xml',
-    'https://news.google.com/rss/search?q=mesters%C3%A9ges+intelligencia+OR+technol%C3%B3gia&hl=hu&gl=HU&ceid=HU:hu',
     'https://www.muszaki-magazin.hu/feed/',
     'https://itbusiness.hu/feed/',
     'https://hwsw.hu/xml/latest_news_rss.xml',
     'https://qubit.hu/feed',
-    'https://www.techaddikt.hu/feed/',
-    'https://news.google.com/rss/search?q=tech&hl=hu&gl=HU&ceid=HU:hu'
+    'https://www.techaddikt.hu/feed/'
   ],
   economy: [
     'https://www.portfolio.hu/rss/all.xml',
     'https://eduline.hu/rss',
     'https://www.penzcentrum.hu/rss/all.xml',
-    'https://mfor.hu/rss',
-    'https://news.google.com/rss/search?q=gazdas%C3%A1g+OR+forint+OR+t%C5%91zsde&hl=hu&gl=HU&ceid=HU:hu'
+    'https://mfor.hu/rss'
   ],
   culture: [
     'https://hetediksor.hu/feed/',
@@ -31,8 +26,7 @@ const FEEDS = {
     'https://artportal.hu/hirek/feed/',
     'https://fidelio.hu/rss/cikkek',
     'https://www.sorozatjunkie.hu/feed/',
-    'https://hvg.hu/rss/kultura',
-    'https://news.google.com/rss/search?q=kult%C3%BAra+OR+sz%C3%ADnh%C3%A1z+OR+film+OR+irodalom&hl=hu&gl=HU&ceid=HU:hu'
+    'https://hvg.hu/rss/kultura'
   ]
 };
 
@@ -211,6 +205,11 @@ function parseRss(xml) {
       rawTitle = rawTitle.slice(0, -(source.length + 3));
     }
 
+    // A Hírstart az eredeti lap nevét az <author> mezőben adja.
+    if (link.startsWith('https://www.hirstart.hu/')) {
+      source = plainText(extractTag(block, 'author')) || source;
+    }
+
     if (isXPostItem(rawTitle, link)) {
       continue;
     }
@@ -358,7 +357,7 @@ function diversifySources(items) {
 
 // A Google Hírek a Cloudflare felől lassabban válaszol, ezért több időt kap.
 function timeoutFor(feedUrl) {
-  return feedUrl.startsWith('https://news.google.com/') ? 8000 : 4500;
+  return feedUrl.startsWith('https://news.google.com/') ? 6000 : 4500;
 }
 
 async function fetchWithTimeout(feedUrl, timeoutMs = timeoutFor(feedUrl)) {
@@ -385,7 +384,7 @@ async function fetchWithTimeout(feedUrl, timeoutMs = timeoutFor(feedUrl)) {
 
 const FRESH_MIN_AGE_MS = 30 * 1000;
 const RAW_TTL_S = 600;
-const MAX_RESULT_CLUSTERS = 40;
+const MAX_RESULT_CLUSTERS = 80;
 
 function jsonResponse(obj, headers = {}) {
   return new Response(JSON.stringify(obj), {
@@ -419,7 +418,7 @@ async function fetchCategoryRaw(cat) {
 }
 
 function rawCacheKey(origin, cat) {
-  return new Request(`${origin}/api/feed?cat=${encodeURIComponent(cat)}&raw=1&v=raw2`, { method: 'GET' });
+  return new Request(`${origin}/api/feed?cat=${encodeURIComponent(cat)}&raw=1&v=raw4`, { method: 'GET' });
 }
 
 // allowEmpty: sikertelen rovatot is eltárolunk rövid időre, hogy a keresés ne próbálkozzon vele újra és újra.
@@ -463,28 +462,6 @@ function matchScore(item, pq) {
   return ok(hay) ? 1 : 0;
 }
 
-async function getWebResults(context, cache, origin, q, force) {
-  const key = new Request(`${origin}/api/feed?q=${encodeURIComponent(q.toLowerCase())}&web=1&v=web1`, { method: 'GET' });
-  const cached = await cache.match(key);
-  if (cached) {
-    const at = Number(cached.headers.get('X-Cached-At') || 0);
-    if (!force || Date.now() - at < FRESH_MIN_AGE_MS) {
-      try {
-        return (await cached.json()).items || [];
-      } catch {}
-    }
-  }
-
-  const gUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=hu&gl=HU&ceid=HU:hu`;
-  const items = (await fetchWithTimeout(gUrl, 4500)).slice(0, 40);
-  if (items.length) {
-    context.waitUntil(
-      cache.put(key, jsonResponse({ items }, { 'Cache-Control': 'public, max-age=600', 'X-Cached-At': String(Date.now()) }))
-    );
-  }
-  return items;
-}
-
 async function handleSearch(context, rawQuery, force) {
   const q = rawQuery.replace(/\s+/g, ' ').trim().slice(0, 80);
   const pq = parseQuery(q);
@@ -510,17 +487,12 @@ async function handleSearch(context, rawQuery, force) {
     }
     missing.push(cat);
   }
-  // 2) Google Hírek keresés (szélesebb lefedettség) – a hiányzó rovat betöltésével párhuzamosan.
-  const webPromise = getWebResults(context, cache, origin, q, force);
-
   if (missing.length) {
     const cat = missing.shift();
     const items = await fetchCategoryRaw(cat);
     storeRaw(context, cache, origin, cat, items, true);
     rawLists.push(items);
   }
-
-  const web = await webPromise;
 
   const seen = new Set();
   const merged = [];
@@ -540,7 +512,6 @@ async function handleSearch(context, rawQuery, force) {
       if (sc) add(item, sc);
     }
   }
-  for (const item of web) add(item, matchScore(item, pq));
 
   merged.sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
   const clusters = clusterStories(merged);
@@ -565,7 +536,7 @@ async function handleSearch(context, rawQuery, force) {
 /* ------------------------------------------------------------------ */
 
 // Minden feednek fenntartunk néhány helyet, különben a sűrűn publikáló lapok mindent kiszorítanak.
-const FINAL_COUNT = 35;
+const FINAL_COUNT = 70;
 const MIN_PER_FEED = 3;
 const RESERVED_MAX_AGE_MS = 48 * 3600 * 1000;
 
@@ -592,47 +563,6 @@ function pickFinal(clustered, feedOf) {
   return out;
 }
 
-// Ideiglenes diagnosztika: /api/feed?debug=1&cat=top
-async function debugFeeds(cat) {
-  const results = await Promise.all(FEEDS[cat].map(async (url) => {
-    const started = Date.now();
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(timeoutFor(url)),
-        redirect: 'follow',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.7)',
-          'Accept': 'application/rss+xml, application/xml, text/xml, */*'
-        }
-      });
-      const text = await res.text();
-      return { url, status: res.status, type: res.headers.get('Content-Type'), ms: Date.now() - started, rawItem: (text.match(/<(?:item|entry)\b[\s\S]{0,900}/i) || [''])[0], start: text.slice(0, 120), items: res.ok ? parseRss(text) : [] };
-    } catch (err) {
-      return { url, error: String(err), ms: Date.now() - started, items: [] };
-    }
-  }));
-
-  const merged = results.flatMap((r) => r.items)
-    .sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
-  const feedOf = new Map(results.flatMap((r, feed) => r.items.map((i) => [i.link, feed])));
-  const list = pickFinal(clusterStories(merged), feedOf);
-
-  return results.map(({ items, ...info }) => {
-    const links = new Set(items.map((i) => i.link));
-    const positions = [];
-    list.forEach((c, i) => {
-      if ([c, ...(c.related || [])].some((a) => links.has(a.link))) positions.push(i + 1);
-    });
-    return {
-      ...info,
-      count: items.length,
-      sample: items[0] && { title: items[0].title, source: items[0].source, pubDate: items[0].pubDate },
-      inFirst35: positions.filter((p) => p <= 35).length,
-      firstPosition: positions[0] || null
-    };
-  });
-}
-
 export async function onRequestGet(context) {
   // Csak a saját oldalunk hívhassa böngészőből.
   const site = context.request.headers.get('Sec-Fetch-Site');
@@ -650,12 +580,8 @@ export async function onRequestGet(context) {
     ? url.searchParams.get('cat')
     : 'top';
 
-  if (url.searchParams.get('debug') === '1') {
-    return jsonResponse({ cat, feeds: await debugFeeds(cat) }, { 'Cache-Control': 'no-store' });
-  }
-
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster13`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster16`, { method: 'GET' });
 
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {

@@ -266,6 +266,11 @@
       color: var(--muted);
     }
 
+    .search-sources { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 10px; }
+    .search-sources[hidden] { display: none; }
+    .search-sources button { flex: 0 0 auto; }
+    .search-sources button.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+
     .search-info button {
       background: none;
       border: 0;
@@ -1257,6 +1262,7 @@
         <button type="submit" class="refresh-btn">Mehet</button>
       </form>
       <div class="search-info" id="searchInfo" hidden></div>
+      <div class="search-sources" id="searchSources" role="group" aria-label="Szűrés portálra" hidden></div>
     </div>
   </header>
 

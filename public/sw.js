@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cleanreader-pwa-v13';
+const CACHE_NAME = 'cleanreader-pwa-v14';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

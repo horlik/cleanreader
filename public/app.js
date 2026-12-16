@@ -156,6 +156,7 @@
       searchForm.hidden = true;
       searchInfo.hidden = true;
       searchInfo.innerHTML = '';
+      sourceBar.hidden = true;
       searchBtn.classList.remove('active');
       searchBtn.setAttribute('aria-expanded', 'false');
 
@@ -165,6 +166,50 @@
         });
         loadFeed(currentCategory);
       }
+    }
+
+    // ---- Portálszűrő a keresési találatok fölött ----
+    const sourceBar = document.getElementById('searchSources');
+    const sourceKey = (a) => (a.source || 'Hírek').toLowerCase().replace(/^www\./, '').replace(/\.(hu|com)$/, '');
+
+    // A kiválasztott portál cikke kerül a kártyára, a többi forrás pirulaként marad.
+    function onlySource(items, key) {
+      return items.flatMap((item) => {
+        const all = [item, ...(item.related || [])];
+        const own = all.find((a) => sourceKey(a) === key);
+        if (!own) return [];
+        const related = all.filter((a) => a !== own).map(({ related: _, ...rest }) => rest);
+        return [{ ...own, related }];
+      });
+    }
+
+    function showSourceFilter(items) {
+      const sources = new Map(); // kulcs -> { név, darab }
+      items.forEach((item) => {
+        const inItem = new Map([item, ...(item.related || [])].map((a) => [sourceKey(a), a.source || 'Hírek']));
+        inItem.forEach((name, key) => {
+          const entry = sources.get(key) || { name, count: 0 };
+          entry.count++;
+          sources.set(key, entry);
+        });
+      });
+
+      const chips = [['', { name: 'Mind', count: items.length }], ...[...sources].sort((a, b) => b[1].count - a[1].count)];
+      sourceBar.innerHTML = chips.map(([key, s], i) =>
+        `<button type="button" class="refresh-btn${i ? '' : ' active'}" aria-pressed="${!i}" data-source="${esc(key)}">${esc(s.name)} (${s.count})</button>`
+      ).join('');
+      sourceBar.hidden = sources.size < 2;
+
+      sourceBar.onclick = (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        sourceBar.querySelectorAll('button').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
+        const key = btn.dataset.source;
+        renderCards(key ? onlySource(items, key) : items);
+      };
     }
 
     function showSearchInfo(html) {
@@ -178,6 +223,7 @@
 
       searchMode = true;
       currentQuery = q;
+      sourceBar.hidden = true;
       tabs.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
       feedGrid.innerHTML = `<div class="status-box">Keresés: „${esc(q)}”…</div>`;
       showSearchInfo(`Keresés: „${esc(q)}”`);
@@ -207,6 +253,7 @@
         }
 
         renderCards(items);
+        showSourceFilter(items);
         main_scrollTop();
         showSearchInfo(`„${esc(q)}” – ${items.length} találat${partialNote}`);
       } catch {
