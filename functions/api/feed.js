@@ -557,6 +557,46 @@ async function handleSearch(context, rawQuery, force) {
 
 /* ------------------------------------------------------------------ */
 
+// Ideiglenes diagnosztika: /api/feed?debug=1&cat=top
+async function debugFeeds(cat) {
+  const results = await Promise.all(FEEDS[cat].map(async (url) => {
+    const started = Date.now();
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(4500),
+        redirect: 'follow',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.7)',
+          'Accept': 'application/rss+xml, application/xml, text/xml, */*'
+        }
+      });
+      const text = await res.text();
+      return { url, status: res.status, type: res.headers.get('Content-Type'), ms: Date.now() - started, start: text.slice(0, 120), items: res.ok ? parseRss(text) : [] };
+    } catch (err) {
+      return { url, error: String(err), ms: Date.now() - started, items: [] };
+    }
+  }));
+
+  const merged = results.flatMap((r) => r.items)
+    .sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+  const list = diversifySources(clusterStories(merged));
+
+  return results.map(({ items, ...info }) => {
+    const links = new Set(items.map((i) => i.link));
+    const positions = [];
+    list.forEach((c, i) => {
+      if ([c, ...(c.related || [])].some((a) => links.has(a.link))) positions.push(i + 1);
+    });
+    return {
+      ...info,
+      count: items.length,
+      sample: items[0] && { title: items[0].title, source: items[0].source, pubDate: items[0].pubDate },
+      inFirst35: positions.filter((p) => p <= 35).length,
+      firstPosition: positions[0] || null
+    };
+  });
+}
+
 export async function onRequestGet(context) {
   // Csak a saját oldalunk hívhassa böngészőből.
   const site = context.request.headers.get('Sec-Fetch-Site');
@@ -573,6 +613,10 @@ export async function onRequestGet(context) {
   const cat = Object.prototype.hasOwnProperty.call(FEEDS, url.searchParams.get('cat') || '')
     ? url.searchParams.get('cat')
     : 'top';
+
+  if (url.searchParams.get('debug') === '1') {
+    return jsonResponse({ cat, feeds: await debugFeeds(cat) }, { 'Cache-Control': 'no-store' });
+  }
 
   const cache = caches.default;
   const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster11`, { method: 'GET' });
