@@ -314,6 +314,39 @@ function clusterStories(items) {
   return grouped.map(({ _sortTs, ...rest }) => rest);
 }
 
+// Forrás-rotáció: a friss sorrendből mohón választunk, de büntetjük azt a lapot,
+// amelyik az utolsó néhány helyen már szerepelt. A büntetés "helyekben" értendő.
+const DIVERSITY_LOOKBACK = 5; // ennyi előző kártyát nézünk
+const REPEAT_PENALTY = 4;     // minden korábbi előfordulásért
+const ADJACENT_PENALTY = 8;   // ha közvetlenül az előző is ez a lap volt
+const MAX_JUMP = 15;          // ennél hátrébbról nem hozunk előre (ne kerüljön fel régi hír)
+
+function sourceKey(item) {
+  return (item.source || '').toLowerCase().trim().replace(/^www\./, '').replace(/\.(hu|com)$/, '');
+}
+
+function diversifySources(items) {
+  const pool = [...items];
+  const out = [];
+  while (pool.length) {
+    const recent = out.slice(-DIVERSITY_LOOKBACK).map(sourceKey);
+    let best = 0;
+    let bestScore = Infinity;
+    for (let i = 0; i < Math.min(pool.length, MAX_JUMP); i++) {
+      const key = sourceKey(pool[i]);
+      const score = i
+        + REPEAT_PENALTY * recent.filter((s) => s === key).length
+        + (recent[recent.length - 1] === key ? ADJACENT_PENALTY : 0);
+      if (score < bestScore) {
+        best = i;
+        bestScore = score;
+      }
+    }
+    out.push(pool.splice(best, 1)[0]);
+  }
+  return out;
+}
+
 async function fetchWithTimeout(feedUrl, timeoutMs = 4500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -533,7 +566,7 @@ export async function onRequestGet(context) {
     : 'top';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster6`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster7`, { method: 'GET' });
 
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {
@@ -547,7 +580,7 @@ export async function onRequestGet(context) {
 
   const rawMerged = await fetchCategoryRaw(cat);
   const clustered = clusterStories(rawMerged);
-  const finalItems = clustered.slice(0, 35);
+  const finalItems = diversifySources(clustered).slice(0, 35);
 
   const response = jsonResponse(
     { items: finalItems },

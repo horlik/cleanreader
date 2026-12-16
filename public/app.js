@@ -426,6 +426,13 @@
                   </div>
                 ` : ''}
 
+                ${hasRelated ? `
+                  <div class="src-pills">
+                    ${visibleRelated.map((rel, rIdx) => `<button type="button" class="src-pill" data-rel-idx="${rIdx}">${esc(rel.source || 'Forrás')}</button>`).join('')}
+                    ${related.length > 3 ? `<span class="src-more">+${related.length - 3}</span>` : ''}
+                  </div>
+                ` : ''}
+
                 <div class="card-footer">
                   <span>${formatTimeAgo(item.pubDate)}</span>
                   <span class="read-cta">Cikk megnyitása →</span>
@@ -442,7 +449,7 @@
         card.addEventListener('click', (e) => {
           const idx = Number(card.dataset.idx);
           const groupItem = items[idx];
-          const relEl = e.target.closest('.related-item');
+          const relEl = e.target.closest('[data-rel-idx]');
           const selectedRelIdx = relEl ? Number(relEl.dataset.relIdx) : -1;
           readerList = items;
           openStoryGroup(groupItem, idx, selectedRelIdx);
