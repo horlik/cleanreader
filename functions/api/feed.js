@@ -4,7 +4,7 @@ const FEEDS = {
     'https://telex.hu/rss',
     'https://24.hu/feed/',
     'https://444.hu/feed',
-    'https://www.hirstart.hu/site/publicrss.php?pos=nyitoplista&pid=1',
+    'https://www.hirstart.hu/site/publicrss.php?pos=top&pid=8',
     'https://hungary.rferl.org/Napirenden_cikkek',
     'https://hvg.hu/rss'
   ],
