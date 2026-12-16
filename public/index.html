@@ -1194,34 +1194,47 @@
         grid-column: span 3;
       }
     }
-    /* ---------- Mobil: váltakozó hírfolyam (2–3 hír egy képernyőn) ---------- */
+    /* ---------- Mobil: magazinritmus (hero, sorok, páros, nagy) ---------- */
     @media (max-width: 819.98px) {
       main { scroll-padding-top: 6px; }
-      .feed-grid { height: auto; padding: 6px 0; }
+      .feed-grid { height: auto; padding: 6px 7px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
       .feed-grid:has(.status-box) { height: 100%; }
-      .feed-grid .card-wrapper { height: auto; padding: 5px 12px; scroll-snap-stop: normal; }
+      .feed-grid .card-wrapper { grid-column: 1 / -1; height: auto; min-width: 0; padding: 5px; scroll-snap-stop: normal; }
+      .feed-grid .card-wrapper.w-half { grid-column: span 1; }
       .feed-grid .card { height: auto; border-radius: 18px; box-shadow: none; }
+      .feed-grid .w-half .card { height: 100%; }
       .feed-grid .card-body { padding: 12px 14px; gap: 8px; justify-content: center; }
       .feed-grid .card-title { font-size: 18px; line-height: 1.27; margin: 0; -webkit-line-clamp: 4; }
       .feed-grid .card-top-meta { margin-bottom: 6px; }
       .feed-grid .card-source-inline { background: none; padding: 0; }
       .feed-grid .card-footer { border: 0; padding: 0; }
-      .feed-grid .card-excerpt,
-      .feed-grid .related-box,
-      .feed-grid .card-badges,
-      .feed-grid .read-cta { display: none; }
+      .feed-grid .card-excerpt, .feed-grid .related-box, .feed-grid .card-badges, .feed-grid .read-cta { display: none; }
+      .feed-grid .card-cover::after { display: none; }
+
+      /* Hero: a cím a képen */
+      .feed-grid .card.v-hero:not(.no-image) { position: relative; min-height: 250px; justify-content: flex-end; }
+      .feed-grid .card.v-hero .card-cover { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .feed-grid .card.v-hero:not(.no-image) .card-body { position: relative; z-index: 1; flex: 0 0 auto; padding-top: 70px; color: #fff; background: linear-gradient(to top, rgba(0,0,0,.92) 45%, rgba(0,0,0,.6) 70%, transparent); }
+      .feed-grid .card.v-hero:not(.no-image) .card-title { font-size: 22px; -webkit-line-clamp: 3; }
+      .feed-grid .card.v-hero:not(.no-image) :is(.card-source-inline, .card-footer, .src-pill, .src-more) { color: #fff; }
+      .feed-grid .card.v-hero:not(.no-image) .src-pill { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.25); }
 
       /* Nagy kép, alatta a cím */
-      .feed-grid .card.v-lead .card-cover { height: auto; min-height: 0; aspect-ratio: 16 / 9; max-height: 30dvh; }
-      .feed-grid .card.v-lead .card-cover::after { display: none; }
-      .feed-grid .card.v-lead .card-title { font-size: 20px; -webkit-line-clamp: 3; }
+      .feed-grid .card.v-lead .card-cover { height: auto; min-height: 0; aspect-ratio: 16 / 9; max-height: 28dvh; }
 
-      /* Cím balra, kis kép jobbra */
+      /* Sor: kis kép jobbra, elválasztó vonallal, keret nélkül */
+      .feed-grid .card.v-side { background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+      .feed-grid .card.v-side .card-body { padding: 8px 4px 12px; }
       .feed-grid .card.v-side:not(.no-image) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-      .feed-grid .card.v-side .card-cover { grid-area: 1 / 2; width: 96px; height: 96px; min-height: 0; margin-right: 12px; border-radius: 12px; }
-      .feed-grid .card.v-side .card-cover::after { display: none; }
+      .feed-grid .card.v-side .card-cover { grid-area: 1 / 2; width: 92px; height: 92px; min-height: 0; margin-left: 10px; border-radius: 12px; }
       .feed-grid .card.v-side .card-body { grid-area: 1 / 1; }
-      .feed-grid .card.v-side:not(.no-image) .card-title { font-size: 16.5px; }
+      .feed-grid .card.v-side .card-title { font-size: 16.5px; }
+
+      /* Páros: két keskeny kártya egymás mellett */
+      .feed-grid .card.v-half .card-cover { height: auto; min-height: 0; aspect-ratio: 4 / 3; }
+      .feed-grid .card.v-half .card-body { padding: 10px; justify-content: space-between; }
+      .feed-grid .card.v-half .card-title { font-size: 15px; }
+      .feed-grid .card.v-half .src-pills { display: none; }
     }
 
     /* Forrás-pirulák: csak mobilon, asztalon marad a „További források” doboz */
@@ -1231,6 +1244,7 @@
       .feed-grid .card-cluster-badge { display: none; }
       .src-pill { font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1; color: var(--text); background: var(--sub-bg); border: 1px solid var(--border); border-radius: 999px; padding: 7px 10px; cursor: pointer; }
       .src-more { font-size: 11.5px; color: var(--muted); }
+      .feed-grid .card.v-half .card-cluster-badge { display: inline-block; }
     }
 
     /* Asztalon a képes kártyán a forrás a képen látszik */

@@ -421,6 +421,25 @@
     if (wideMQ.addEventListener) wideMQ.addEventListener('change', applyTiers);
     else if (wideMQ.addListener) wideMQ.addListener(applyTiers);
 
+    // Mobil ritmus a képes hírekre. A páros csak akkor jön, ha a következő hírnek is van képe.
+    const RHYTHM = ['hero', 'side', 'side', 'pair', 'lead', 'side'];
+
+    function layoutFor(items) {
+      const out = [];
+      let step = 0;
+      for (let i = 0; i < items.length; i++) {
+        if (!items[i].image) { out.push('v-side'); continue; }
+        const kind = RHYTHM[step++ % RHYTHM.length];
+        if (kind === 'pair' && items[i + 1] && items[i + 1].image) {
+          out.push('v-half', 'v-half');
+          i++;
+        } else {
+          out.push(kind === 'pair' ? 'v-side' : `v-${kind}`);
+        }
+      }
+      return out;
+    }
+
     function renderCards(items) {
       if (!items.length) {
         feedGrid.innerHTML = `<div class="status-box">Nincs megjeleníthető cikk ebben a rovatban.</div>`;
@@ -431,16 +450,16 @@
       // Magazin-elrendezés (asztali nézeten): csak a rovatoknál, a keresési találatoknál nem.
       feedGrid.classList.toggle('magazine', !searchMode);
       feedGrid.dataset.cat = currentCategory;
-      let imageCount = 0; // a képes hírek váltakoznak: nagy kép, kis kép
+      const variants = layoutFor(items);
       feedGrid.innerHTML = items.map((item, idx) => {
         const hasImage = Boolean(item.image);
         const related = Array.isArray(item.related) ? item.related : [];
         const hasRelated = related.length > 0;
         const visibleRelated = related.slice(0, 3);
-        const variant = !hasImage ? 'v-text' : (imageCount++ % 2 === 0 ? 'v-lead' : 'v-side');
+        const variant = variants[idx];
 
         return `
-          <div class="card-wrapper" data-idx="${idx}">
+          <div class="card-wrapper ${variant === 'v-half' ? 'w-half' : ''}" data-idx="${idx}">
             <article class="card ${hasImage ? '' : 'no-image'} ${hasRelated ? 'has-related' : ''} ${variant}" data-idx="${idx}">
               ${hasImage ? `
                 <div class="card-cover">
