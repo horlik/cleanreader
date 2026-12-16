@@ -384,15 +384,17 @@
       // Magazin-elrendezés (asztali nézeten): csak a rovatoknál, a keresési találatoknál nem.
       feedGrid.classList.toggle('magazine', !searchMode);
       feedGrid.dataset.cat = currentCategory;
+      let imageCount = 0; // a képes hírek váltakoznak: nagy kép, kis kép
       feedGrid.innerHTML = items.map((item, idx) => {
         const hasImage = Boolean(item.image);
         const related = Array.isArray(item.related) ? item.related : [];
         const hasRelated = related.length > 0;
         const visibleRelated = related.slice(0, 3);
+        const variant = !hasImage ? 'v-text' : (imageCount++ % 2 === 0 ? 'v-lead' : 'v-side');
 
         return `
           <div class="card-wrapper" data-idx="${idx}">
-            <article class="card ${hasImage ? '' : 'no-image'} ${hasRelated ? 'has-related' : ''}" data-idx="${idx}">
+            <article class="card ${hasImage ? '' : 'no-image'} ${hasRelated ? 'has-related' : ''} ${variant}" data-idx="${idx}">
               ${hasImage ? `
                 <div class="card-cover">
                   <img src="${esc(safeUrl(item.image))}" alt="" loading="lazy" referrerpolicy="no-referrer" data-onerr="card">
@@ -404,12 +406,10 @@
               ` : ''}
               <div class="card-body">
                 <div>
-                  ${!hasImage ? `
-                    <div class="card-top-meta">
+                  <div class="card-top-meta">
                       <span class="card-source-inline">${esc(item.source || 'Hírek')}</span>
                       ${hasRelated ? `<span class="card-cluster-badge">+${related.length} forrás</span>` : ''}
                     </div>
-                  ` : ''}
                   <h2 class="card-title">${esc(item.title)}</h2>
                   <p class="card-excerpt">${esc(item.excerpt || '')}</p>
                 </div>
@@ -458,7 +458,12 @@
 
       const prevBehavior = feedContainer.style.scrollBehavior;
       feedContainer.style.scrollBehavior = 'auto';
-      feedContainer.scrollTop = targetWrapper.offsetTop;
+      const box = feedContainer.getBoundingClientRect();
+      const card = targetWrapper.getBoundingClientRect();
+      // Csak akkor görgetünk, ha a kártya nincs teljesen a képernyőn.
+      if (card.top < box.top || card.bottom > box.bottom) {
+        feedContainer.scrollTop += card.top - box.top;
+      }
       feedContainer.style.scrollBehavior = prevBehavior || 'smooth';
     }
 

@@ -1189,6 +1189,40 @@
         grid-column: span 3;
       }
     }
+    /* ---------- Mobil: váltakozó hírfolyam (2–3 hír egy képernyőn) ---------- */
+    @media (max-width: 819.98px) {
+      main { scroll-padding-top: 6px; }
+      .feed-grid { height: auto; padding: 6px 0; }
+      .feed-grid:has(.status-box) { height: 100%; }
+      .feed-grid .card-wrapper { height: auto; padding: 5px 12px; scroll-snap-stop: normal; }
+      .feed-grid .card { height: auto; border-radius: 18px; box-shadow: none; }
+      .feed-grid .card-body { padding: 12px 14px; gap: 8px; justify-content: center; }
+      .feed-grid .card-title { font-size: 18px; line-height: 1.27; margin: 0; -webkit-line-clamp: 4; }
+      .feed-grid .card-top-meta { margin-bottom: 6px; }
+      .feed-grid .card-source-inline { background: none; padding: 0; }
+      .feed-grid .card-footer { border: 0; padding: 0; }
+      .feed-grid .card-excerpt,
+      .feed-grid .related-box,
+      .feed-grid .card-badges,
+      .feed-grid .read-cta { display: none; }
+
+      /* Nagy kép, alatta a cím */
+      .feed-grid .card.v-lead .card-cover { height: auto; min-height: 0; aspect-ratio: 16 / 9; max-height: 30dvh; }
+      .feed-grid .card.v-lead .card-cover::after { display: none; }
+      .feed-grid .card.v-lead .card-title { font-size: 20px; -webkit-line-clamp: 3; }
+
+      /* Cím balra, kis kép jobbra */
+      .feed-grid .card.v-side:not(.no-image) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+      .feed-grid .card.v-side .card-cover { grid-area: 1 / 2; width: 96px; height: 96px; min-height: 0; margin-right: 12px; border-radius: 12px; }
+      .feed-grid .card.v-side .card-cover::after { display: none; }
+      .feed-grid .card.v-side .card-body { grid-area: 1 / 1; }
+      .feed-grid .card.v-side:not(.no-image) .card-title { font-size: 16.5px; }
+    }
+
+    /* Asztalon a képes kártyán a forrás a képen látszik */
+    @media (min-width: 820px) {
+      .card:not(.no-image) .card-top-meta { display: none; }
+    }
   </style>
 </head>
 <body>
