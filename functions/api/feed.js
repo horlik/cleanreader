@@ -5,7 +5,7 @@ const FEEDS = {
     'https://24.hu/feed/',
     'https://444.hu/feed',
     'https://www.hirstart.hu/site/publicrss.php?pos=top&pid=8',
-    'https://hungary.rferl.org/Napirenden_cikkek',
+    'https://hungary.rferl.org/api/zipymtl-vomx-tpemjtmt',
     'https://hvg.hu/rss'
   ],
   tech: [
@@ -202,7 +202,8 @@ function parseRss(xml) {
     const description = plainText(rawDesc);
     const image = extractImage(block);
 
-    if (!source && rawTitle.includes(' - ')) {
+    // A "Cím - Lapnév" forma csak a Google Hírekre jellemző; máshol a kötőjel a cím része.
+    if (!source && link.startsWith('https://news.google.com/') && rawTitle.includes(' - ')) {
       const parts = rawTitle.split(' - ');
       source = parts.pop();
       rawTitle = parts.join(' - ');
@@ -411,7 +412,7 @@ async function fetchCategoryRaw(cat) {
 }
 
 function rawCacheKey(origin, cat) {
-  return new Request(`${origin}/api/feed?cat=${encodeURIComponent(cat)}&raw=1&v=raw1`, { method: 'GET' });
+  return new Request(`${origin}/api/feed?cat=${encodeURIComponent(cat)}&raw=1&v=raw2`, { method: 'GET' });
 }
 
 // allowEmpty: sikertelen rovatot is eltárolunk rövid időre, hogy a keresés ne próbálkozzon vele újra és újra.
@@ -574,7 +575,7 @@ export async function onRequestGet(context) {
     : 'top';
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster10`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster11`, { method: 'GET' });
 
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {
