@@ -9,8 +9,11 @@ const FEEDS = {
   tech: [
     'https://www.playdome.hu/rss/playdome.xml',
     'https://news.google.com/rss/search?q=mesters%C3%A9ges+intelligencia+OR+technol%C3%B3gia&hl=hu&gl=HU&ceid=HU:hu',
+    'https://www.muszaki-magazin.hu/feed/',
+    'https://itbusiness.hu/feed/',
     'https://hwsw.hu/xml/latest_news_rss.xml',
     'https://qubit.hu/feed',
+    'https://www.techaddikt.hu/feed/',
     'https://news.google.com/rss/search?q=tech&hl=hu&gl=HU&ceid=HU:hu'
   ],
   economy: [
@@ -22,6 +25,9 @@ const FEEDS = {
   ],
   culture: [
     'https://hetediksor.hu/feed/',
+    'https://kultura.hu/rss',
+    'https://artportal.hu/hirek/feed/',
+    'https://fidelio.hu/rss/cikkek',
     'https://www.sorozatjunkie.hu/feed/',
     'https://hvg.hu/rss/kultura',
     'https://news.google.com/rss/search?q=kult%C3%BAra+OR+sz%C3%ADnh%C3%A1z+OR+film+OR+irodalom&hl=hu&gl=HU&ceid=HU:hu'
