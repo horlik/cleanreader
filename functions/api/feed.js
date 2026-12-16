@@ -5,7 +5,7 @@ const FEEDS = {
     'https://24.hu/feed/',
     'https://444.hu/feed',
     'https://www.hirstart.hu/site/publicrss.php?pos=top&pid=8',
-    'https://hungary.rferl.org/api/zipymtl-vomx-tpemjtmt',
+    'https://hungary.rferl.org/api/zppymql-vomx-tpe_jtmr',
     'https://hvg.hu/rss'
   ],
   tech: [
@@ -356,7 +356,12 @@ function diversifySources(items) {
   return out;
 }
 
-async function fetchWithTimeout(feedUrl, timeoutMs = 4500) {
+// A Google Hírek a Cloudflare felől lassabban válaszol, ezért több időt kap.
+function timeoutFor(feedUrl) {
+  return feedUrl.startsWith('https://news.google.com/') ? 8000 : 4500;
+}
+
+async function fetchWithTimeout(feedUrl, timeoutMs = timeoutFor(feedUrl)) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -390,7 +395,7 @@ function jsonResponse(obj, headers = {}) {
 
 // Egy rovat összes feedjének lekérése, összefésülése, deduplikálása (időrendben, csoportosítás nélkül).
 async function fetchCategoryRaw(cat) {
-  const results = await Promise.allSettled(FEEDS[cat].map((feedUrl) => fetchWithTimeout(feedUrl, 4500)));
+  const results = await Promise.allSettled(FEEDS[cat].map((feedUrl) => fetchWithTimeout(feedUrl)));
 
   const seenUrls = new Set();
   const seenTitles = new Set();
@@ -593,7 +598,7 @@ async function debugFeeds(cat) {
     const started = Date.now();
     try {
       const res = await fetch(url, {
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(timeoutFor(url)),
         redirect: 'follow',
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; CleanReader/1.7)',
@@ -601,7 +606,7 @@ async function debugFeeds(cat) {
         }
       });
       const text = await res.text();
-      return { url, status: res.status, type: res.headers.get('Content-Type'), ms: Date.now() - started, start: text.slice(0, 120), items: res.ok ? parseRss(text) : [] };
+      return { url, status: res.status, type: res.headers.get('Content-Type'), ms: Date.now() - started, rawItem: (text.match(/<(?:item|entry)\b[\s\S]{0,900}/i) || [''])[0], start: text.slice(0, 120), items: res.ok ? parseRss(text) : [] };
     } catch (err) {
       return { url, error: String(err), ms: Date.now() - started, items: [] };
     }
@@ -650,7 +655,7 @@ export async function onRequestGet(context) {
   }
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster12`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster13`, { method: 'GET' });
 
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {
