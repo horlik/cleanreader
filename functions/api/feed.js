@@ -395,8 +395,9 @@ async function fetchCategoryRaw(cat) {
   const seenUrls = new Set();
   const seenTitles = new Set();
   const merged = [];
+  merged.feedOf = new Map(); // link -> melyik feedből jött
 
-  for (const r of results) {
+  for (const [feed, r] of results.entries()) {
     if (r.status !== 'fulfilled') continue;
     for (const item of r.value) {
       const titleKey = item.title.toLowerCase().slice(0, 65);
@@ -404,6 +405,7 @@ async function fetchCategoryRaw(cat) {
       seenUrls.add(item.link);
       seenTitles.add(titleKey);
       merged.push(item);
+      merged.feedOf.set(item.link, feed);
     }
   }
 
@@ -557,6 +559,34 @@ async function handleSearch(context, rawQuery, force) {
 
 /* ------------------------------------------------------------------ */
 
+// Minden feednek fenntartunk néhány helyet, különben a sűrűn publikáló lapok mindent kiszorítanak.
+const FINAL_COUNT = 35;
+const MIN_PER_FEED = 3;
+const RESERVED_MAX_AGE_MS = 48 * 3600 * 1000;
+
+function pickFinal(clustered, feedOf) {
+  const list = diversifySources(clustered);
+  const top = list.slice(0, FINAL_COUNT);
+  const rest = list.slice(FINAL_COUNT);
+  const has = (c, feed) => [c, ...(c.related || [])].some((a) => feedOf.get(a.link) === feed);
+  const reserved = [];
+
+  for (const feed of new Set(feedOf.values())) {
+    let missing = MIN_PER_FEED - [...top, ...reserved].filter((c) => has(c, feed)).length;
+    for (let i = 0; i < rest.length && missing > 0; i++) {
+      const age = Date.now() - new Date(rest[i].pubDate || 0).getTime();
+      if (!has(rest[i], feed) || age > RESERVED_MAX_AGE_MS) continue;
+      reserved.push(...rest.splice(i--, 1));
+      missing--;
+    }
+  }
+
+  // A fenntartott cikkek a lista elejétől elosztva kerülnek be, nem a végére.
+  const out = top.slice(0, FINAL_COUNT - reserved.length);
+  reserved.forEach((c, i) => out.splice(Math.min(3 + i * 4, out.length), 0, c));
+  return out;
+}
+
 // Ideiglenes diagnosztika: /api/feed?debug=1&cat=top
 async function debugFeeds(cat) {
   const results = await Promise.all(FEEDS[cat].map(async (url) => {
@@ -579,7 +609,8 @@ async function debugFeeds(cat) {
 
   const merged = results.flatMap((r) => r.items)
     .sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
-  const list = diversifySources(clusterStories(merged));
+  const feedOf = new Map(results.flatMap((r, feed) => r.items.map((i) => [i.link, feed])));
+  const list = pickFinal(clusterStories(merged), feedOf);
 
   return results.map(({ items, ...info }) => {
     const links = new Set(items.map((i) => i.link));
@@ -619,7 +650,7 @@ export async function onRequestGet(context) {
   }
 
   const cache = caches.default;
-  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster11`, { method: 'GET' });
+  const cacheKey = new Request(`${url.origin}/api/feed?cat=${encodeURIComponent(cat)}&v=cluster12`, { method: 'GET' });
 
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {
@@ -633,7 +664,7 @@ export async function onRequestGet(context) {
 
   const rawMerged = await fetchCategoryRaw(cat);
   const clustered = clusterStories(rawMerged);
-  const finalItems = diversifySources(clustered).slice(0, 35);
+  const finalItems = pickFinal(clustered, rawMerged.feedOf);
 
   const response = jsonResponse(
     { items: finalItems },
