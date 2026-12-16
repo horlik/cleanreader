@@ -4,8 +4,8 @@ const FEEDS = {
     'https://telex.hu/rss',
     'https://24.hu/feed/',
     'https://444.hu/feed',
-    'https://hungary.rferl.org/api/zipymtl-vomx-tpemjtmt',
-    'https://hungary.rferl.org/api/zv_umpl-vomx-tpeubgmm',
+    'https://www.hirstart.hu/site/publicrss.php?pos=nyitoplista&pid=1',
+    'https://hungary.rferl.org/Napirenden_cikkek',
     'https://hvg.hu/rss'
   ],
   tech: [
