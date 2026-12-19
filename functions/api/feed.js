@@ -25,6 +25,7 @@ const FEEDS = {
     'https://kultura.hu/rss',
     'https://artportal.hu/hirek/feed/',
     'https://fidelio.hu/rss/cikkek',
+    'https://www.mafab.hu/rss.php',
     'https://www.sorozatjunkie.hu/feed/',
     'https://hvg.hu/rss/kultura'
   ]
